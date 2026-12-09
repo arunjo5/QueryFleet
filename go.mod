@@ -2,7 +2,10 @@ module queryfleet
 
 go 1.26.0
 
-require github.com/apache/arrow-go/v18 v18.9.0
+require (
+	github.com/apache/arrow-go/v18 v18.9.0
+	github.com/pganalyze/pg_query_go/v6 v6.2.5
+)
 
 require (
 	github.com/andybalholm/brotli v1.2.8 // indirect

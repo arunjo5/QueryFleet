@@ -1,32 +1,58 @@
 # QueryFleet
 
-QueryFleet is a distributed SQL engine in development, written in Go for analytical queries over Parquet. **Stage 1 of 8** implements the local read path. It scans a directory of Parquet files, filters Arrow record batches and projects columns. SQL parsing and planning start in Stage 2.
+QueryFleet is a SQL engine written in Go for analytical queries over Parquet. It runs single-table queries locally using Apache Arrow record batches and builds logical and physical plans for TPC-H Q1, Q3, Q5, Q6, Q10, Q12 and Q14. Distributed execution is in development.
 
-## Run Stage 1
+| Capability | Current support |
+| --- | --- |
+| Scan, filter, project and scalar expressions | Plan and execute |
+| Inner equi-joins, grouping, COUNT, SUM, MIN, MAX, AVG, ordering and limits | Plan and explain only |
 
-Use Go 1.26 or later. The tests create small, temporary Parquet files with Apache Arrow Go. They run without an external database, Docker or a downloaded dataset.
+## Run the tests
+
+Use Go 1.26 or later with cgo enabled and a C compiler such as Clang or GCC for `pg_query_go`. On macOS the Xcode command line tools provide Clang. Tests generate temporary Parquet files. They require no database server or downloaded dataset.
 
 ```sh
 go test ./...
-go test -v -count=1 -run '^TestLineitemScan$' ./internal/storage
+go test -v -count=1 -run '^TestShipmentQuery$' ./internal/execution
+go test -v -count=1 -run '^TestTPCHPlans$' ./internal/planner
 ```
 
-The second command runs a [worked example](internal/storage/lineitem_test.go) on five synthetic shipments in two files. The scan requests the order key and price for shipments in 1994. It skips a row group from 1993, decodes four rows and returns two.
+The [shipment test](internal/execution/query_test.go) reads six synthetic rows from two files. It prints the plan and checks the result of this query.
 
-| l_orderkey | l_extendedprice |
-| ---: | ---: |
-| 3 | 20.75 |
-| 4 | 31.99 |
-
-The date column is read for filtering and dropped from the result. The comment column is never decoded. The test prints the scan counters and checks the rows above. This fixture covers the scan path only. Full TPC-H comparison with DuckDB is scheduled for Stage 3.
-
-For additional checks, run the following from the repository root. The race detector requires a working C toolchain.
-
-```sh
-go vet ./...
-go test -race ./...
-go test -cover ./...
+```sql
+SELECT s.id, s.price * (1 - s.discount) AS net,
+       CASE WHEN s.mode LIKE 'A%' THEN 'air' ELSE 'sea' END AS route
+FROM shipments s
+WHERE s.shipdate >= DATE '1994-01-01'
+  AND s.shipdate < DATE '1994-01-01' + INTERVAL '1 year'
+  AND s.discount BETWEEN 0.05 AND 0.07
+  AND s.mode IN ('AIR', 'SHIP')
 ```
+
+| id | net | route |
+| ---: | ---: | --- |
+| 2 | 11.515 | air |
+| 4 | 9.765 | sea |
+
+The [planning test](internal/planner/tpch_test.go) reads the [seven SQL fixtures](queries/tpch), binds them to representative Arrow schemas and checks operator counts and output columns. It also checks date bounds for Q1 and Q6 and the two supplier join keys in Q5. Run a single plan with `go test -v -run '^TestTPCHPlans$/^q5$' ./internal/planner`.
+
+## How SQL reaches Parquet
+
+```text
+SQL SELECT
+  → pg_query_go and QueryFleet syntax tree
+  → logical plan with resolved names and output types
+  → physical plan with selected columns, ranges and operators
+  → local Parquet scan → SQL filter → computed projection → Arrow batches
+```
+
+Use [execution.Tables](internal/execution/query.go) to register a Parquet directory for each table, for example `tables := execution.Tables{"lineitem": "data/lineitem"}`. Call `tables.Plan(ctx, sql)` and `plan.Explain()` to inspect a plan. Call `tables.Query(ctx, sql)` to stream results. If the plan requires an operator that the engine cannot yet execute, the error wraps `execution.ErrNotExecutable` and names the operator.
+
+- [Parser](internal/parser/parser.go) accepts one read-only SELECT with a FROM clause. Subqueries, outer joins, windows, DISTINCT and HAVING are outside the supported subset.
+- [Logical planning](internal/planner/logical.go) checks table aliases, column scope, expression types, grouping and ORDER BY references. [Physical planning](internal/planner/physical.go) chooses scans, hash join keys and the order of operations.
+- [Scalar programs](internal/expression/bind.go) support arithmetic, comparisons, SQL null logic, BETWEEN, IN, prefix LIKE, searched CASE and date arithmetic with day, month or year intervals. Decimal addition, subtraction and multiplication use Decimal128. Division returns Float64 and reports division by zero.
+
+For additional checks run `go vet ./...` and `go test -race ./...`. The [design notes](DESIGN.md) explain the tradeoffs behind the implementation.
 
 ## How a scan works
 
@@ -47,15 +73,7 @@ Start with [the operator contract](internal/operator/operator.go) and [storage.O
 
 ## Roadmap
 
-| Stage | Review milestone |
-| --- | --- |
-| 1 | Parquet storage, Arrow batches, scan, filter and projection |
-| 2 | SQL parsing, expressions and planning |
-| 3 | Joins, aggregates, sort and limit. Compare Q1, Q3, Q5, Q6, Q10, Q12 and Q14 with DuckDB at SF1 |
-| 4 | Coordinator and worker binaries, gRPC, scheduling and Compose |
-| 5 | Distributed shuffle and four-worker correctness |
-| 6 | Failure detection, retries and lost shuffle recovery |
-| 7 | 100 randomized worker failures per query |
-| 8 | SF10 measurements on 1, 2, 4 and 8 workers and a same-hardware Spark comparison |
-
-Benchmark results will be published with the reproduction script and raw measurements in Stage 8.
+- Execute joins, aggregates, sorting and limits, then compare all seven TPC-H queries with DuckDB at scale factor 1.
+- Run a coordinator and workers with gRPC and Docker Compose. Verify distributed shuffle and query results on four workers.
+- Recover lost tasks and shuffle files, then test 100 randomized worker failures per query.
+- Benchmark at scale factor 10 on 1, 2, 4 and 8 workers and compare with Spark on the same hardware and files. Publish the raw measurements and reproduction script alongside the results.

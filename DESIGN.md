@@ -39,3 +39,39 @@ A predicate returns a nullable Boolean array. QueryFleet builds one ordered list
 ### Keep the first dependency and test surface small
 
 The module uses the local name `queryfleet` until a repository URL is chosen. The sole direct dependency is Apache Arrow Go v18.9.0. Its Parquet adapter imports Arrow Flight, which brings in gRPC and protobuf transitively. Stage 1 does not run an RPC service. Go tests generate temporary fixtures instead of committing binary data or requiring a separate database installation. The SF1 comparison needs the complete single-node SQL engine in Stage 3.
+
+## Stage 2 — SQL parsing, expressions and planning
+
+### Isolate PostgreSQL syntax
+
+The approved parser dependency is `pg_query_go` v6.2.5. It requires cgo and a C compiler. It supplies a PostgreSQL parse tree, including operator precedence, quoted identifiers and interval syntax. A handwritten grammar would duplicate that work. Only `internal/parser` imports the parser. It translates one SELECT into [QueryFleet's syntax tree](internal/sqlast/ast.go) and rejects unsupported clauses explicitly. Passing generated parser nodes into every operator would couple execution to PostgreSQL's grammar.
+
+### Resolve names before choosing operators
+
+The logical plan binds columns to the table names or aliases in scope. Each JOIN ON sees only the tables in its two subtrees. Flattening conditions earlier would make later tables visible and could turn a valid unqualified reference into an ambiguous one. Once bound, inner join conditions and WHERE predicates can be analyzed together. Outer joins would require different null-preservation rules.
+
+The binder checks grouped columns and prevents nested aggregates. It substitutes temporary typed slots for aggregate results when checking surrounding scalar arithmetic. This lets Q14 type-check a ratio of sums without teaching the scalar evaluator to aggregate rows. ORDER BY resolves output names and ordinals to their original expressions before sorting, which also allows a hidden sort key.
+
+### Choose a deterministic join order
+
+The physical plan starts with the first FROM table. Each next hash join adds the first remaining table connected by an equality key, retaining every connecting key. Q5 requires both supplier identity and nation equality. Joining on just one key changes the result. Disconnected tables produce an error instead of an accidental Cartesian product. A cost-based search would need cardinality estimates we have yet to collect.
+
+### Separate scan hints from SQL truth
+
+The planner splits top-level AND terms and pushes single-table predicates down. A disjunction stays intact, since pushing only one arm can discard matches from the other. Predicates involving several tables stay above the joins unless they supply equality keys.
+
+Scans request every column needed by the plan in file order. Literal-only projections and COUNT(*) request one column to preserve row counts. The first eligible integer or Date32 column supplies a pruning range. The planner folds constants, intersects bounds and translates strict inequalities to inclusive endpoints with overflow checks. Contradictory or unsafe bounds fall back to exact filtering.
+
+Storage's `Prune` hint skips entire groups. The SQL filter evaluates the full condition once on decoded batches. Using the Stage 1 `Filter` option here would also gather rows for the range separately. Direct storage callers retain that exact range filter.
+
+### Evaluate typed expressions on Arrow batches
+
+Binding resolves column positions and result types before execution. Computed expressions iterate over the input arrays and append to a single Arrow builder per output expression. A direct column reference retains its input array. Building intermediate arrays for every syntax node would allocate extra buffers and could evaluate an unused CASE branch. The current evaluator visits only the chosen branch and implements three-valued AND, OR and IN.
+
+Integer arithmetic checks overflow. Decimal128 addition and subtraction align scales, and multiplication adds scales. Converting prices to floats at scan time would lose decimal precision. Division uses Float64 and reports division by zero. Month and year arithmetic clamp to the last valid day, so adding a month to January 31 in a leap year produces February 29.
+
+### Keep planning independent of execution
+
+The catalog maps table names to Arrow schemas. The file-backed entry point reads the first footer of each referenced directory, and only registered names can reach the filesystem. Deriving file paths directly from SQL would expose unrelated paths. Reopening the first file for execution costs a second footer read but keeps planning free of live readers.
+
+The physical plan can describe joins, aggregation, sorting and limits now. Executing such a plan returns `ErrNotExecutable` before scanning rows. Dropping an unavailable operator would produce plausible but incorrect results. The seven SQL fixtures test plan structure only. Stage 3 adds these operators and compares actual results with DuckDB at scale factor 1.

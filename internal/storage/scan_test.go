@@ -237,3 +237,21 @@ func expectScanError(t *testing.T, dir string, opts storage.Options) {
 		b.Release()
 	}
 }
+
+func TestPruneOnlyLeavesExactFilteringToCaller(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "part.parquet"), items, true,
+		`[{"id":1}]`, `[{"id":2},{"id":3}]`)
+	schema, err := storage.Inspect(t.Context(), dir)
+	if err != nil || schema.NumFields() != 4 {
+		t.Fatalf("inspect: %v, %v", schema, err)
+	}
+	r := &storage.Range{Column: "id", Min: 3, Max: 3}
+	s := openScan(t, dir, storage.Options{Columns: []string{"id"}, Prune: r})
+	// Row 2 shares a row group with row 3. Only the SQL filter removes it.
+	checkRows(t, s, 2, "2", "3")
+	if s.Stats().RowGroupsSkipped != 1 {
+		t.Errorf("stats: %+v", s.Stats())
+	}
+	expectScanError(t, dir, storage.Options{Filter: r, Prune: r})
+}

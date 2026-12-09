@@ -87,16 +87,11 @@ func (s *parquetSource) prepare(ctx context.Context, names []string) error {
 	if err != nil {
 		return err
 	}
-	// Parquet addresses leaf columns. On a flat TPC-H table each field maps
-	// to exactly one leaf, so its schema position is also its physical index.
-	fields := make([]arrow.Field, len(reader.Manifest.Fields))
-	for i, field := range reader.Manifest.Fields {
-		if !field.IsLeaf() {
-			return fmt.Errorf("nested column %q is unsupported", field.Field.Name)
-		}
-		fields[i] = *field.Field
+	table, err := flatSchema(reader)
+	if err != nil {
+		return err
 	}
-	if err := s.bind(arrow.NewSchema(fields, reader.Manifest.SchemaMeta), names); err != nil {
+	if err := s.bind(table, names); err != nil {
 		return err
 	}
 

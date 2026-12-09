@@ -4,10 +4,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/compute"
@@ -20,6 +16,7 @@ import (
 type Options struct {
 	Columns   []string         // Output order. Nil means all columns.
 	Filter    *Range           // Optional inclusive range, applied before projection.
+	Prune     *Range           // Footer-only hint when a downstream operator applies the full predicate.
 	BatchSize int64            // Maximum rows per batch. Zero selects 4096.
 	Allocator memory.Allocator // Defaults to Arrow's default allocator.
 }
@@ -64,22 +61,21 @@ func Open(ctx context.Context, dir string, opts Options) (*Scan, error) {
 		opts.Allocator = memory.DefaultAllocator
 	}
 
-	entries, err := os.ReadDir(dir)
+	paths, err := tableFiles(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	src := &parquetSource{mem: opts.Allocator, batchSize: opts.BatchSize}
-	for _, entry := range entries {
-		if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".parquet") {
-			src.paths = append(src.paths, filepath.Join(dir, entry.Name()))
+	src := &parquetSource{paths: paths, mem: opts.Allocator, batchSize: opts.BatchSize}
+	bounds := opts.Filter
+	if opts.Prune != nil {
+		if bounds != nil {
+			return nil, errors.New("scan: specify either Filter or Prune")
 		}
+		bounds = opts.Prune
 	}
-	if len(src.paths) == 0 {
-		return nil, fmt.Errorf("scan %q: no Parquet files", dir)
-	}
-	if opts.Filter != nil {
+	if bounds != nil {
 		// The caller may reuse or edit Options after Open.
-		filter := *opts.Filter
+		filter := *bounds
 		src.filter = &filter
 	}
 	if err := src.openFile(ctx, opts.Columns); err != nil {
@@ -89,7 +85,7 @@ func Open(ctx context.Context, dir string, opts Options) (*Scan, error) {
 	// Metadata can rule out groups, but any surviving group may contain both
 	// matches and non-matches. Reuse the ordinary operators to finish the scan.
 	var output operator.Operator = src
-	if src.filter != nil {
+	if opts.Filter != nil {
 		output, err = operator.NewFilter(output, src.filter.predicate(src.schema))
 		if err != nil {
 			return nil, errors.Join(err, src.Close())
