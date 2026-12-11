@@ -33,7 +33,11 @@ func (p *PhysicalPlan) Explain() string {
 		for _, k := range j.Keys {
 			keys = append(keys, k.Left.String()+" = "+k.Right.String())
 		}
-		line("HashJoin", strings.Join(keys, " AND "))
+		build := "right"
+		if j.BuildLeft {
+			build = "left"
+		}
+		line("HashJoin", strings.Join(keys, " AND ")+" build="+build)
 	}
 	if p.Residual != nil {
 		line("Filter", p.Residual.String())

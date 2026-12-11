@@ -7,6 +7,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 
 	"queryfleet/internal/expression"
+	"queryfleet/internal/operator"
 	"queryfleet/internal/sqlast"
 )
 
@@ -64,42 +65,19 @@ func (p *LogicalPlan) check(e *sqlast.Expr, allowAgg bool, grouped map[column]bo
 }
 
 func (p *LogicalPlan) aggregateType(e *sqlast.Expr) (arrow.DataType, error) {
-	if e.Text == "count" && len(e.Args) == 0 {
-		return arrow.PrimitiveTypes.Int64, nil
-	}
-	if len(e.Args) != 1 {
+	var arg arrow.DataType
+	switch len(e.Args) {
+	case 0: // COUNT(*)
+	case 1:
+		t, err := p.check(e.Args[0], false, nil)
+		if err != nil {
+			return nil, err
+		}
+		arg = t
+	default:
 		return nil, fmt.Errorf("%s requires one argument", e.Text)
 	}
-	t, err := p.check(e.Args[0], false, nil)
-	if err != nil {
-		return nil, err
-	}
-	switch e.Text {
-	case "count":
-		return arrow.PrimitiveTypes.Int64, nil
-	case "min", "max":
-		return t, nil
-	case "sum", "avg":
-		// Widen the accumulator type before typing outer arithmetic such as
-		// Q14's percentage of two sums.
-		var sum arrow.DataType
-		switch t.ID() {
-		case arrow.INT32, arrow.INT64:
-			sum = arrow.PrimitiveTypes.Int64
-		case arrow.FLOAT32, arrow.FLOAT64:
-			sum = arrow.PrimitiveTypes.Float64
-		case arrow.DECIMAL128:
-			sum = &arrow.Decimal128Type{Precision: 38, Scale: t.(*arrow.Decimal128Type).Scale}
-		default:
-			return nil, fmt.Errorf("%s requires a numeric argument, got %s", e.Text, t)
-		}
-		if e.Text == "avg" {
-			return arrow.PrimitiveTypes.Float64, nil
-		}
-		return sum, nil
-	default:
-		return nil, fmt.Errorf("unknown aggregate %q", e.Text)
-	}
+	return operator.AggregateType(e.Text, arg)
 }
 
 func (p *LogicalPlan) checkPredicate(e *sqlast.Expr) error {

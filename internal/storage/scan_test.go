@@ -242,8 +242,8 @@ func TestPruneOnlyLeavesExactFilteringToCaller(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "part.parquet"), items, true,
 		`[{"id":1}]`, `[{"id":2},{"id":3}]`)
-	schema, err := storage.Inspect(t.Context(), dir)
-	if err != nil || schema.NumFields() != 4 {
+	schema, count, err := storage.Inspect(t.Context(), dir)
+	if err != nil || count != 3 || schema.NumFields() != 4 {
 		t.Fatalf("inspect: %v, %v", schema, err)
 	}
 	r := &storage.Range{Column: "id", Min: 3, Max: 3}

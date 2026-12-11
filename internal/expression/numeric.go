@@ -2,6 +2,7 @@ package expression
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -85,7 +86,9 @@ func coerce(p *Program, to arrow.DataType) *Program {
 			return v, err
 		}
 		if isFloat(to) && !isFloat(p.typ) {
-			v.f = v.n.ToFloat64(scale(p.typ))
+			// Divide by the scale factor once. Multiplying by its rounded
+			// reciprocal can change the final bit of a ratio such as Q14.
+			v.f = v.n.ToFloat64(0) / math.Pow10(int(scale(p.typ)))
 		}
 		if delta := scale(to) - scale(p.typ); delta > 0 && to.ID() == arrow.DECIMAL128 {
 			v.n, err = checkedMul(v.n, decimal128.GetScaleMultiplier(int(delta)))

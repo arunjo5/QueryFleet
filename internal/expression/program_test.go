@@ -66,6 +66,7 @@ func TestEval(t *testing.T) {
 		"ok = true":               "true,false,NULL",
 		"ok = false":              "false,true,NULL",
 		"qty > 0 and 1/qty>0":     "true,false,NULL",
+		"0.35 / 1":                "0.35,0.35,0.35",
 		"qty/2+1":                 "2,1,NULL",
 		"price*(1-0.06)*(1+0.05)": "12.09075,10.3635,0.00987",
 		"ok and null":             "NULL,false,NULL",

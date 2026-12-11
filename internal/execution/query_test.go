@@ -144,21 +144,29 @@ func TestQueryFilters(t *testing.T) {
 	}
 }
 
-func TestRejectIncompleteExecution(t *testing.T) {
+func TestRelationalQueries(t *testing.T) {
 	ctx, tables := shipments(t)
-	for _, sql := range []string{
-		"SELECT count(*) FROM shipments",
-		"SELECT mode FROM shipments GROUP BY mode",
-		"SELECT id FROM shipments ORDER BY id",
-		"SELECT id FROM shipments LIMIT 0",
-		"SELECT a.id FROM shipments a JOIN shipments b ON a.id=b.id",
+	for sql, want := range map[string][]string{
+		"SELECT count(*), count(discount), min(mode), max(id), sum(id), avg(id) FROM shipments":                   {"6|5|AIR|6|21|3.5"},
+		"SELECT count(*), min(price) FROM shipments WHERE id<0":                                                   {"0|" + array.NullValueStr},
+		"SELECT mode FROM shipments GROUP BY mode ORDER BY mode":                                                  {"AIR", "RAIL", "SHIP"},
+		"SELECT id FROM shipments ORDER BY price DESC LIMIT 2":                                                    {"3", "1"},
+		"SELECT id FROM shipments LIMIT 0":                                                                        nil,
+		"SELECT mode, sum(id) AS total FROM shipments GROUP BY mode ORDER BY total DESC, mode LIMIT 2":            {"SHIP|9", "AIR|6"},
+		"SELECT mode, 100.00 * sum(id) / count(*) AS pct FROM shipments GROUP BY mode ORDER BY pct DESC":          {"RAIL|600", "SHIP|450", "AIR|200"},
+		"SELECT a.id, b.id FROM shipments a JOIN shipments b ON a.mode=b.mode WHERE a.id<b.id ORDER BY a.id,b.id": {"1|2", "1|3", "2|3", "4|5"},
+		"SELECT a.id FROM shipments a JOIN shipments b ON a.id=b.id AND a.discount=b.discount ORDER BY 1":         {"1", "2", "4", "5", "6"},
 	} {
-		if op, err := tables.Query(ctx, sql); op != nil || !errors.Is(err, execution.ErrNotExecutable) {
-			t.Errorf("%s: %v", sql, err)
+		if got := rows(t, ctx, tables, sql); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", sql, got, want)
 		}
 	}
+}
+
+func TestRejectInvalidExecution(t *testing.T) {
+	ctx, tables := shipments(t)
 	for _, sql := range []string{"DELETE FROM shipments", "SELECT unknown FROM shipments", `SELECT * FROM "../shipments"`, "SELECT * FROM unrelated"} {
-		if op, err := tables.Query(ctx, sql); op != nil || err == nil || errors.Is(err, execution.ErrNotExecutable) {
+		if op, err := tables.Query(ctx, sql); op != nil || err == nil {
 			t.Errorf("%s: %v", sql, err)
 		}
 	}

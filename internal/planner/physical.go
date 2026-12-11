@@ -30,8 +30,9 @@ type Scan struct {
 }
 
 type HashJoin struct {
-	Right Scan
-	Keys  []JoinKey
+	Right     Scan
+	Keys      []JoinKey
+	BuildLeft bool
 }
 
 type JoinKey struct{ Left, Right *sqlast.Expr }
@@ -155,4 +156,17 @@ func conjuncts(e *sqlast.Expr) []*sqlast.Expr {
 		return []*sqlast.Expr{e}
 	}
 	return append(conjuncts(e.Args[0]), conjuncts(e.Args[1])...)
+}
+
+// ChooseBuildSides uses row counts from Parquet footers as a memory heuristic.
+// For a key-to-foreign-key join the larger input approximates the size of
+// the result. Selectivity or duplicate keys can change that estimate, but
+// flipping build and probe never changes the output schema or multiplicity.
+func (p *PhysicalPlan) ChooseBuildSides(rows map[string]int64) {
+	left := rows[p.First.Table.Name]
+	for i, j := range p.Joins {
+		right := rows[j.Right.Table.Name]
+		p.Joins[i].BuildLeft = left < right
+		left = max(left, right)
+	}
 }

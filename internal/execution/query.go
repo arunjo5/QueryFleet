@@ -14,6 +14,7 @@ import (
 	"queryfleet/internal/operator"
 	"queryfleet/internal/parser"
 	"queryfleet/internal/planner"
+	"queryfleet/internal/sqlast"
 	"queryfleet/internal/storage"
 )
 
@@ -21,7 +22,7 @@ import (
 // identifiers never become paths, even if a quoted name contains slashes.
 type Tables map[string]string
 
-// Plan binds against the first footer of each referenced table. Unrelated
+// Plan reads the schemas and row counts of referenced tables from their footers. Unrelated
 // tables are never opened and multiple aliases share the same catalog entry.
 func (tables Tables) Plan(ctx context.Context, sql string) (*planner.PhysicalPlan, error) {
 	if err := ctx.Err(); err != nil {
@@ -32,47 +33,64 @@ func (tables Tables) Plan(ctx context.Context, sql string) (*planner.PhysicalPla
 		return nil, err
 	}
 	catalog := make(planner.Catalog)
+	rows := make(map[string]int64)
 	for _, t := range q.From {
 		path, ok := tables[t.Name]
 		if !ok {
 			return nil, fmt.Errorf("unknown table %q", t.Name)
 		}
 		if catalog[t.Name] == nil {
-			schema, err := storage.Inspect(ctx, path)
+			schema, count, err := storage.Inspect(ctx, path)
 			if err != nil {
 				return nil, fmt.Errorf("inspect %q: %w", t.Name, err)
 			}
 			catalog[t.Name] = schema
+			rows[t.Name] = count
 		}
 	}
 	logical, err := planner.Bind(q, catalog)
 	if err != nil {
 		return nil, err
 	}
-	return logical.Physical()
+	plan, err := logical.Physical()
+	if err != nil {
+		return nil, err
+	}
+	plan.ChooseBuildSides(rows)
+	return plan, nil
 }
 
-// ErrNotExecutable identifies valid plans requiring Stage 3 operators.
-var ErrNotExecutable = errors.New("plan requires Stage 3 execution")
-
-// Query returns a stream owned by the caller. Reject an unsupported plan in
-// full before opening any data readers to avoid partial results.
+// Query returns a stream owned by the caller. Construction opens readers,
+// but no operator pulls its first batch until the caller invokes Next.
 func (tables Tables) Query(ctx context.Context, sql string) (operator.Operator, error) {
 	plan, err := tables.Plan(ctx, sql)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case len(plan.Joins) > 0:
-		return nil, fmt.Errorf("%w: HashJoin", ErrNotExecutable)
-	case len(plan.GroupBy)+len(plan.Aggregates) > 0:
-		return nil, fmt.Errorf("%w: HashAggregate", ErrNotExecutable)
-	case len(plan.OrderBy) > 0:
-		return nil, fmt.Errorf("%w: Sort", ErrNotExecutable)
-	case plan.Limit != nil:
-		return nil, fmt.Errorf("%w: Limit", ErrNotExecutable)
+	input, err := tables.scan(ctx, plan.First)
+	if err != nil {
+		return nil, err
 	}
-	s := plan.First
+	for _, join := range plan.Joins {
+		right, err := tables.scan(ctx, join.Right)
+		if err != nil {
+			return nil, errors.Join(err, input.Close())
+		}
+		var lk, rk []string
+		for _, key := range join.Keys {
+			lk = append(lk, columnName(key.Left))
+			rk = append(rk, columnName(key.Right))
+		}
+		next, err := operator.NewHashJoin(input, right, lk, rk, join.BuildLeft)
+		if err != nil {
+			return nil, errors.Join(err, input.Close(), right.Close())
+		}
+		input = next
+	}
+	return finish(input, plan)
+}
+
+func (tables Tables) scan(ctx context.Context, s planner.Scan) (operator.Operator, error) {
 	scan, err := storage.Open(ctx, tables[s.Table.Name], storage.Options{
 		Columns: s.Columns, Prune: s.Range, Allocator: compute.GetAllocator(ctx),
 	})
@@ -81,20 +99,33 @@ func (tables Tables) Query(ctx context.Context, sql string) (operator.Operator, 
 	}
 	var input operator.Operator = scan
 	if s.Filter != nil {
-		p, err := expression.Bind(s.Filter, scan.Schema())
-		if err != nil {
-			return nil, errors.Join(err, scan.Close())
-		}
-		input, err = operator.NewFilter(scan, mask(p))
+		input, err = filter(scan, s.Filter)
 		if err != nil {
 			return nil, errors.Join(err, scan.Close())
 		}
 	}
-	result, err := operator.NewCompute(input, plan.Targets, plan.Output)
+	// Qualify fields after filtering on the original physical names. This is
+	// a zero-copy projection, even for two aliases of the same Parquet table.
+	fields := input.Schema().Fields()
+	targets := make([]sqlast.Target, len(fields))
+	for i, f := range fields {
+		col := &sqlast.Expr{Op: "column", Table: s.Table.Binding(), Text: f.Name}
+		fields[i].Name = columnName(col)
+		targets[i] = sqlast.Target{Expr: col}
+	}
+	out, err := operator.NewCompute(input, targets, arrow.NewSchema(fields, nil))
 	if err != nil {
 		return nil, errors.Join(err, input.Close())
 	}
-	return result, nil
+	return out, nil
+}
+
+func filter(input operator.Operator, e *sqlast.Expr) (operator.Operator, error) {
+	p, err := expression.Bind(e, input.Schema())
+	if err != nil {
+		return nil, err
+	}
+	return operator.NewFilter(input, mask(p))
 }
 
 // A bare WHERE NULL has Arrow's untyped Null type. SQL treats the predicate

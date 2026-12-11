@@ -75,3 +75,39 @@ Integer arithmetic checks overflow. Decimal128 addition and subtraction align sc
 The catalog maps table names to Arrow schemas. The file-backed entry point reads the first footer of each referenced directory, and only registered names can reach the filesystem. Deriving file paths directly from SQL would expose unrelated paths. Reopening the first file for execution costs a second footer read but keeps planning free of live readers.
 
 The physical plan can describe joins, aggregation, sorting and limits now. Executing such a plan returns `ErrNotExecutable` before scanning rows. Dropping an unavailable operator would produce plausible but incorrect results. The seven SQL fixtures test plan structure only. Stage 3 adds these operators and compares actual results with DuckDB at scale factor 1.
+
+## Stage 3 — Single-node execution
+
+### Bind physical columns once
+
+Each scan first evaluates its table predicates using the names from Parquet. A zero-copy projection then qualifies the field names with the table alias. Quoting the two components separately distinguishes identifiers containing periods. Resolving by bare name after a join would confuse two columns named `id`, particularly in self-joins.
+
+The [execution pipeline](internal/execution/pipeline.go) gives each aggregate a result slot. It rewrites aggregate references inside expressions and sort keys to those slots, leaving the plan intact. For example, Q14 computes two sums and then divides their results. Calculating a percentage on each row before grouping would produce a different answer. The binder and accumulator share one function for aggregate result types.
+
+### Build one hash table and stream the probe input
+
+The planner reads Parquet footer row counts and selects the smaller estimated side for each hash table. After a join it uses the larger input count as a rough estimate for the next decision. This is useful for key-to-foreign-key joins. Filters and duplicate keys can make the estimate inaccurate. Always building the right side would retain the entire lineitem input for several of the seven queries.
+
+The join keeps Arrow batches on the build side. A hash table maps each encoded key to a chain of row references, preserving all duplicate matches without copying payloads into Go row objects. The probe side resumes a duplicate chain across output batches of up to 4,096 rows. Switching the build side preserves logical column order. Predicates spanning tables that are not equality keys run after the joins.
+
+### Share one key encoding
+
+[Key encoding](internal/row/row.go) includes a validity marker per field, length-prefixed strings and fixed-width numeric values. Delimiter-separated strings could collide when a value contains the delimiter. The map compares complete keys, so equal hash values alone cannot produce matches. Integer widths share an encoding, decimal join keys require equal scales, and floating-point keys normalize signed zeros and NaN payloads. Inner joins skip keys containing nulls. Grouping retains them so matching null keys form one group.
+
+### Maintain aggregate state per group
+
+A hash map assigns each new group a numeric index in encounter order. Aggregate state and output builders use chunks of 4,096 groups. This avoids storing every row of a group or depending on Go map iteration order. COUNT(*) counts every row and the other forms ignore null inputs. A global aggregate over empty input emits one row with a zero count and null values. An empty grouped query emits no rows.
+
+Integer and decimal sums accumulate in checked Decimal128 values. AVG divides the unscaled total by the count and scale factor at finalization. MIN and MAX retain the winning Arrow arrays until replaced or emitted. This keeps variable-width values valid after the input batch is released, at the cost of potentially retaining a full array for one winning value.
+
+### Sort row positions and stop pulling at LIMIT
+
+The stable in-memory sort evaluates each key once per batch. It sorts row positions, preserving tied input order and putting nulls last in both directions. Moving entire rows on each comparison would copy variable-width values repeatedly. Sorting precedes projection so an ORDER BY key can be hidden from the final output. LIMIT returns a shared slice for a partial batch and avoids starting upstream work for LIMIT 0.
+
+Join build data, group state and sort inputs must fit in memory. This implementation favors a single general sort over a specialized top-K heap. It does not spill to disk.
+
+### Verify against a separate engine
+
+The [test script](scripts/test-tpch.sh) installs the approved DuckDB dependency in a Python virtual environment. A fresh DuckDB connection reads the exported Parquet files to compute the expected results. Comparing against the original dbgen tables would leave differences in export and file selection untested. Running the oracle out of process keeps DuckDB outside the Go module.
+
+The Go test checks the exact SQL text associated with each reference result, column names, row order, count and values. Integer keys, strings and dates compare directly. Decimal text is parsed as an exact rational so trailing zeros do not affect equality. Floats must have identical binary64 bits. This stricter check exposed a one-bit Q14 discrepancy caused by multiplying by a rounded reciprocal during decimal conversion. Dividing the unscaled integer by a power of ten directly fixes the discrepancy without a tolerance.

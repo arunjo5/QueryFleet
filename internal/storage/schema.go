@@ -34,23 +34,36 @@ func tableFiles(ctx context.Context, dir string) ([]string, error) {
 	return paths, nil
 }
 
-// Inspect reads only the first footer. Planning needs a schema before it can
-// choose physical columns. Execution validates the other files as usual.
-func Inspect(ctx context.Context, dir string) (*arrow.Schema, error) {
+// Inspect reads the schema from the first footer and sums footer row counts
+// for the join planner. No data pages or Arrow batches are decoded.
+func Inspect(ctx context.Context, dir string) (*arrow.Schema, int64, error) {
 	paths, err := tableFiles(ctx, dir)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	f, err := file.OpenParquetFile(paths[0], false)
-	if err != nil {
-		return nil, err
+	var schema *arrow.Schema
+	var rows int64
+	for i, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+		f, err := file.OpenParquetFile(path, false)
+		if err != nil {
+			return nil, 0, fmt.Errorf("inspect %q: %w", path, err)
+		}
+		rows += f.NumRows()
+		if i == 0 {
+			var reader *pqarrow.FileReader
+			reader, err = pqarrow.NewFileReader(f, pqarrow.ArrowReadProperties{}, memory.DefaultAllocator)
+			if err == nil {
+				schema, err = flatSchema(reader)
+			}
+		}
+		if err = errors.Join(err, f.Close()); err != nil {
+			return nil, 0, err
+		}
 	}
-	reader, err := pqarrow.NewFileReader(f, pqarrow.ArrowReadProperties{}, memory.DefaultAllocator)
-	if err != nil {
-		return nil, errors.Join(err, f.Close())
-	}
-	schema, err := flatSchema(reader)
-	return schema, errors.Join(err, f.Close())
+	return schema, rows, nil
 }
 
 func flatSchema(reader *pqarrow.FileReader) (*arrow.Schema, error) {

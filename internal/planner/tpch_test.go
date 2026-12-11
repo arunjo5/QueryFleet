@@ -51,7 +51,7 @@ func tpchCatalog() planner.Catalog {
 	}
 }
 
-// These tests check planning only. Result comparison needs the Stage 3 operators.
+// These tests use schemas only. tests/integration checks actual rows against DuckDB.
 func TestTPCHPlans(t *testing.T) {
 	catalog := tpchCatalog()
 	for _, tc := range []struct {
