@@ -67,6 +67,14 @@ func (tables Tables) Query(ctx context.Context, sql string) (operator.Operator, 
 	if err != nil {
 		return nil, err
 	}
+	return tables.Execute(ctx, plan)
+}
+
+// Execute opens a bound physical plan without parsing or replanning SQL.
+func (tables Tables) Execute(ctx context.Context, plan *planner.PhysicalPlan) (operator.Operator, error) {
+	if plan == nil || plan.Output == nil {
+		return nil, errors.New("missing physical plan or output schema")
+	}
 	input, err := tables.scan(ctx, plan.First)
 	if err != nil {
 		return nil, err
@@ -91,7 +99,11 @@ func (tables Tables) Query(ctx context.Context, sql string) (operator.Operator, 
 }
 
 func (tables Tables) scan(ctx context.Context, s planner.Scan) (operator.Operator, error) {
-	scan, err := storage.Open(ctx, tables[s.Table.Name], storage.Options{
+	dir, ok := tables[s.Table.Name]
+	if !ok {
+		return nil, fmt.Errorf("unknown table %q", s.Table.Name)
+	}
+	scan, err := storage.Open(ctx, dir, storage.Options{
 		Columns: s.Columns, Prune: s.Range, Allocator: compute.GetAllocator(ctx),
 	})
 	if err != nil {

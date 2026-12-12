@@ -1,0 +1,29 @@
+x-fleet: &fleet
+  image: queryfleet:local
+  volumes:
+    - type: bind
+      source: ${QUERYFLEET_DATA:-./data/tpch-sf1}
+      target: /data
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  coordinator:
+    <<: *fleet
+    build: .
+    command: ["coordinator", "-listen", ":50051", "-data", "/data"]
+    ports:
+      - "127.0.0.1:${QUERYFLEET_PORT:-50051}:50051"
+    healthcheck:
+      test: ["CMD", "coordinator", "-status", "-timeout", "2s"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+  worker:
+    <<: *fleet
+    pull_policy: never
+    command: ["worker", "-listen", ":50052", "-coordinator", "coordinator:50051", "-data", "/data"]
+    depends_on:
+      coordinator:
+        condition: service_healthy

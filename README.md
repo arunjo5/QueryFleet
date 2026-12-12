@@ -1,6 +1,36 @@
 # QueryFleet
 
-QueryFleet is a SQL engine written in Go for analytical queries over Parquet. It executes queries on one machine using Apache Arrow record batches. The single-node engine matches DuckDB on TPC-H Q1, Q3, Q5, Q6, Q10, Q12 and Q14 at scale factor 1.
+QueryFleet is a SQL engine written in Go for analytical queries over Parquet. A coordinator plans each query and assigns it to one worker. Workers execute the plan on Apache Arrow record batches and stream the results back over gRPC. Multiple workers can run independent queries concurrently.
+
+Local and remote execution match DuckDB on TPC-H Q1, Q3, Q5, Q6, Q10, Q12 and Q14 at scale factor 1.
+
+## Run a cluster
+
+With Docker Compose v2 and a running Docker engine, use these commands from the repository root. The first command generates the sample data and checks the local engine. See [test prerequisites](#verify-the-tpc-h-results) below.
+
+```sh
+./scripts/test-tpch.sh
+docker compose up --build -d --scale worker=4
+docker compose exec -T coordinator coordinator -status -wait-workers 4 -timeout 45s
+docker compose exec -T coordinator coordinator -query - < queries/tpch/q6.sql
+docker compose exec -T coordinator coordinator -status
+docker compose down
+```
+
+The first `coordinator` in each `exec` command names the container service. The second runs its binary in client mode. Queries print CSV, and status prints the live workers, active tasks and last 128 completed tasks as JSON.
+
+To use existing Parquet data, skip the generation command and set `QUERYFLEET_DATA` to a directory containing one subdirectory per table. Compose mounts it read-only at `/data` in every container. The coordinator listens on host port `127.0.0.1:50051` by default. Set `QUERYFLEET_PORT` to change the port. Keep the cluster on a trusted network because its gRPC connections are unauthenticated and unencrypted.
+
+### Run the binaries directly
+
+Build with `go build -o bin/ ./cmd/...`. With the sample data in place, start `bin/coordinator` and `bin/worker` in separate terminals. In a third terminal, run the client.
+
+```sh
+bin/coordinator -status -wait-workers 1 -timeout 10s
+bin/coordinator -query 'SELECT n_name FROM nation ORDER BY n_name LIMIT 3'
+```
+
+Both servers accept `-data` and `-listen`. Additional local workers need distinct ports, for example `bin/worker -listen 127.0.0.1:50053`. The client accepts `-addr` and the worker accepts `-coordinator` to select a coordinator address.
 
 ## Verify the TPC-H results
 
@@ -9,6 +39,8 @@ Use Go 1.26 or later with cgo enabled and a C compiler such as Clang or GCC for 
 ```sh
 ./scripts/test-tpch.sh
 ```
+
+To check both execution paths, run `./scripts/test-tpch.sh --cluster`. It starts an isolated Compose project with one worker and a dynamically assigned host port, checks that each remote query completed on a worker, then tears the project down.
 
 The first run downloads DuckDB 1.4.4 and its TPC-H extension into an isolated test environment under `data/`. The [generator](scripts/tpch.py) writes four Parquet files per table to `data/tpch-sf1/`. Later runs reuse those files, check all eight table counts and recompute the reference results from the same Parquet files. The local dataset, Python environment and `data/tpch-answers.json` are ignored by Git.
 
@@ -43,7 +75,21 @@ WHERE s.shipdate >= DATE '1994-01-01'
 
 The [planning test](internal/planner/tpch_test.go) reads the [seven SQL fixtures](queries/tpch), binds them to representative Arrow schemas and checks operator counts and output columns. It also checks date bounds for Q1 and Q6 and the two supplier join keys in Q5. Run a single plan with `go test -v -run '^TestTPCHPlans$/^q5$' ./internal/planner`.
 
-## How SQL reaches Parquet
+## Architecture
+
+```text
+Client ── SQL ──────► Coordinator ── physical plan ──► Worker
+       ◄─ Arrow IPC ──────────────◄─ Arrow IPC ────────┘
+                           │                             │
+                    Parquet footers              Parquet batches
+                           └── shared table directories ─┘
+```
+
+The [coordinator](internal/cluster/coordinator.go) reads table metadata, plans the SQL and asks the [scheduler](internal/scheduler/scheduler.go) for an idle worker. It rotates through workers and queues tasks in submission order when all are busy. Workers register at startup and send heartbeats every two seconds. After ten seconds of silence, the scheduler stops assigning work to that worker. A query with no live workers returns an error.
+
+Each query currently has one partition. The [worker](internal/cluster/worker.go) executes the [protobuf plan](proto/queryfleet.proto) and sends [Arrow IPC chunks](internal/stream) through the coordinator to the client. Splitting a query across workers, shuffling intermediate results and retrying failed tasks are still on the roadmap.
+
+### How SQL reaches Parquet
 
 ```text
 SQL SELECT
@@ -64,7 +110,7 @@ Use [execution.Tables](internal/execution/query.go) to register a Parquet direct
 - [Hash joins](internal/operator/join.go) build an index on one input and stream matches from the other. [Hash aggregation](internal/operator/aggregate.go) supports GROUP BY, COUNT, SUM, MIN, MAX and AVG.
 - [Sorting](internal/operator/sort.go) supports multiple keys with ASC or DESC and puts nulls last. [LIMIT](internal/operator/limit.go) stops reading at the requested row count.
 
-The hash table, aggregate state and sort input must fit in memory. Distributed execution and disk spilling are unavailable.
+The hash table, aggregate state and sort input must fit in the memory of the selected worker. Operators do not spill to disk.
 
 For additional checks run `go vet ./...` and `go test -race ./...`. The [design notes](DESIGN.md) explain the tradeoffs behind the implementation.
 
@@ -87,6 +133,6 @@ Start with [the operator contract](internal/operator/operator.go) and [storage.O
 
 ## Roadmap
 
-- Run a coordinator and workers with gRPC and Docker Compose. Verify distributed shuffle and query results on four workers.
+- Split queries at shuffle boundaries and verify the seven TPC-H results across four workers.
 - Recover lost tasks and shuffle files, then test 100 randomized worker failures per query.
 - Benchmark at scale factor 10 on 1, 2, 4 and 8 workers and compare with Spark on the same hardware and files. Publish the raw measurements and reproduction script alongside the results.

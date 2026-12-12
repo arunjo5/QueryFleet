@@ -111,3 +111,38 @@ Join build data, group state and sort inputs must fit in memory. This implementa
 The [test script](scripts/test-tpch.sh) installs the approved DuckDB dependency in a Python virtual environment. A fresh DuckDB connection reads the exported Parquet files to compute the expected results. Comparing against the original dbgen tables would leave differences in export and file selection untested. Running the oracle out of process keeps DuckDB outside the Go module.
 
 The Go test checks the exact SQL text associated with each reference result, column names, row order, count and values. Integer keys, strings and dates compare directly. Decimal text is parsed as an exact rational so trailing zeros do not affect equality. Floats must have identical binary64 bits. This stricter check exposed a one-bit Q14 discrepancy caused by multiplying by a rounded reciprocal during decimal conversion. Dividing the unscaled integer by a power of ten directly fixes the discrepancy without a tolerance.
+
+## Stage 4 — Coordinator and workers
+
+### Send a bound plan to the worker
+
+The coordinator reads Parquet footers from the shared directory, binds SQL and picks join build sides. Sending SQL to workers would repeat planning and let workers choose different physical plans. The [protobuf contract](proto/queryfleet.proto) carries table names and operators. Each worker resolves names against its own data directory, so host paths stay local.
+
+[Plan encoding](internal/planwire/codec.go) gives each expression an ID after encoding its children. SELECT and ORDER BY can point to the same aggregate slot. Copying each expression tree independently would break that identity. Backward references also let the decoder reject cycles in one pass. An Arrow IPC schema preserves decimal precision and scale without duplicating Arrow's type system in protobuf.
+
+### Schedule one partition per query
+
+A task currently covers the entire physical plan as partition zero. Splitting input files before implementing exchange operators would produce incomplete joins and separate totals for the same group. Independent queries can already use separate workers.
+
+The scheduler assigns one task per worker at a time to bound concurrent in-memory joins and sorts. It rotates through idle workers and admits waiting tasks in submission order. With no live workers it returns an error. Falling back to local execution could hide a broken cluster. Status keeps active tasks and the latest 128 terminal records to bound history size.
+
+### Discover workers through registration
+
+A worker advertises its listening port. The coordinator gets its IP from the gRPC peer, so a task goes to the selected replica even when several replicas share a Compose service name. This requires direct connectivity between peers. Only the coordinator port is published on host loopback. Plaintext gRPC keeps local setup simple and requires a trusted network.
+
+Heartbeats run independently of query execution every two seconds. A ten-second lease tolerates missed heartbeats and expires without a clean shutdown. Workers register again after losing membership. Lease expiry stops new assignments. An active RPC can still finish or fail, and the coordinator reports its outcome without replaying rows that may have already reached the client.
+
+### Relay Arrow IPC with backpressure
+
+The worker writes one IPC stream per task, including the schema for an empty result. Chunks are limited to 256 KiB so wide batches can cross the RPC message limit without raising it. The coordinator forwards one chunk at a time. Decoding and rebuilding batches there would add copying and memory pressure. The client checks both the IPC end marker and the final RPC status to catch truncation and late worker errors.
+
+The coordinator binary also runs as a query and status client. This exercises the same RPCs from a terminal or container health check without a third binary. Both binaries share a single container image, with the C compiler and Go toolchain confined to the build layer.
+
+### Regenerate the RPC bindings
+
+The generated Go files live in `internal/rpcpb` so ordinary builds need no protobuf tools. After editing the contract, run this from the repository root with protoc 33.5, protoc-gen-go v1.36.12 and protoc-gen-go-grpc v1.6.2 on PATH.
+
+```sh
+protoc --go_out=. --go_opt=module=queryfleet \
+  --go-grpc_out=. --go-grpc_opt=module=queryfleet proto/queryfleet.proto
+```

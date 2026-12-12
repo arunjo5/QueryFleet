@@ -14,7 +14,10 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 
+	"queryfleet/internal/cluster"
 	"queryfleet/internal/execution"
+	"queryfleet/internal/operator"
+	pb "queryfleet/internal/rpcpb"
 )
 
 // DuckDB runs in a separate Python process before this test. QueryFleet only
@@ -42,57 +45,113 @@ func TestTPCHSF1(t *testing.T) {
 	for _, name := range []string{"region", "nation", "supplier", "customer", "orders", "lineitem", "part", "partsupp"} {
 		tables[name] = filepath.Join(root, "tpch-sf1", name)
 	}
+	var client pb.CoordinatorClient
+	if addr := os.Getenv("QUERYFLEET_ADDR"); addr != "" {
+		conn, err := cluster.Dial(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		client = pb.NewCoordinatorClient(conn)
+	}
 	for _, name := range []string{"q1", "q3", "q5", "q6", "q10", "q12", "q14"} {
-		t.Run(name, func(t *testing.T) {
-			sql, err := os.ReadFile(filepath.Join("..", "..", "queries", "tpch", name+".sql"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			want, ok := answers[name]
-			if !ok || want.SQL != string(sql) || len(want.Rows) == 0 {
-				t.Fatal("missing or stale oracle output; rerun scripts/test-tpch.sh")
-			}
+		sql, err := os.ReadFile(filepath.Join("..", "..", "queries", "tpch", name+".sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, ok := answers[name]
+		if !ok || want.SQL != string(sql) || len(want.Rows) == 0 {
+			t.Fatalf("%s: missing or stale oracle output; rerun scripts/test-tpch.sh", name)
+		}
+		t.Run("local/"+name, func(t *testing.T) {
 			op, err := tables.Query(t.Context(), string(sql))
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer func() {
-				if err := op.Close(); err != nil {
-					t.Error(err)
-				}
-			}()
-			if op.Schema().NumFields() != len(want.Columns) {
-				t.Fatalf("unexpected schema %s", op.Schema())
+			checkResults(t, op, want)
+		})
+		if client == nil {
+			continue
+		}
+		t.Run("remote/"+name, func(t *testing.T) {
+			before := status(t, client)
+			op, err := cluster.Query(t.Context(), client, string(sql))
+			if err != nil {
+				t.Fatal(err)
 			}
-			for i, name := range want.Columns {
-				if got := op.Schema().Field(i).Name; got != name {
-					t.Fatalf("column %d = %s, want %s", i, got, name)
-				}
-			}
-			// Every multirow fixture specifies ORDER BY. Compare the stream in
-			// order so a broken sort or limit cannot pass as a matching set.
-			n := 0
-			for {
-				b, err := op.Next(t.Context())
-				if err == io.EOF {
-					break
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				err = compareBatch(b, n, want)
-				n += int(b.NumRows())
-				b.Release()
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if n != len(want.Rows) {
-				t.Fatalf("got %d rows, want %d", n, len(want.Rows))
-			}
-			t.Logf("matched DuckDB (rows=%d, columns=%d)", n, len(want.Columns))
+			checkResults(t, op, want)
+			checkDispatch(t, before, status(t, client))
 		})
 	}
+}
+
+func status(t *testing.T, c pb.CoordinatorClient) *pb.ClusterStatus {
+	t.Helper()
+	s, err := c.Status(t.Context(), &pb.Empty{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func checkDispatch(t *testing.T, before, after *pb.ClusterStatus) {
+	t.Helper()
+	// History is bounded. A new success may evict an old one.
+	previous := map[string]bool{}
+	for _, task := range before.Tasks {
+		previous[task.Id] = true
+	}
+	for _, task := range after.Tasks {
+		if previous[task.Id] || task.State != "succeeded" || task.Id == "" || task.WorkerId == "" {
+			continue
+		}
+		for _, worker := range after.Workers {
+			if worker.Id == task.WorkerId {
+				t.Logf("task %s succeeded on worker %s", task.Id, worker.Id)
+				return
+			}
+		}
+	}
+	t.Fatalf("no new successful task on a live worker: %v", after)
+}
+
+func checkResults(t *testing.T, op operator.Operator, want answer) {
+	t.Helper()
+	defer func() {
+		if err := op.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if op.Schema().NumFields() != len(want.Columns) {
+		t.Fatalf("unexpected schema %s", op.Schema())
+	}
+	for i, name := range want.Columns {
+		if got := op.Schema().Field(i).Name; got != name {
+			t.Fatalf("column %d = %s, want %s", i, got, name)
+		}
+	}
+	// Every multirow fixture specifies ORDER BY. Compare the stream in
+	// order so a broken sort or limit cannot pass as a matching set.
+	n := 0
+	for {
+		b, err := op.Next(t.Context())
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = compareBatch(b, n, want)
+		n += int(b.NumRows())
+		b.Release()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n != len(want.Rows) {
+		t.Fatalf("got %d rows, want %d", n, len(want.Rows))
+	}
+	t.Logf("matched DuckDB (rows=%d, columns=%d)", n, len(want.Columns))
 }
 
 func compareBatch(b arrow.RecordBatch, offset int, want answer) error {

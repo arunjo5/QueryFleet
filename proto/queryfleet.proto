@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package queryfleet.v1;
+option go_package = "queryfleet/internal/rpcpb";
+
+service Coordinator {
+  rpc Register(Registration) returns (Ack);
+  rpc Heartbeat(WorkerID) returns (Ack);
+  rpc Status(Empty) returns (ClusterStatus);
+  rpc Query(QueryRequest) returns (stream ResultChunk);
+}
+
+service Worker {
+  rpc Execute(TaskRequest) returns (stream ResultChunk);
+}
+
+message Empty {}
+message Ack {}
+message WorkerID { string id = 1; }
+// The coordinator takes the host from the gRPC peer. Each replica supplies
+// only the TCP port on which its Worker service is listening.
+message Registration {
+  string id = 1;
+  uint32 port = 2;
+}
+message WorkerInfo {
+  string id = 1;
+  string address = 2;
+  bool busy = 3;
+  int64 last_seen_unix_ms = 4;
+}
+message TaskInfo {
+  string id = 1;
+  string worker_id = 2;
+  uint32 partition = 3;
+  string state = 4;
+  string error = 5;
+}
+message ClusterStatus {
+  repeated WorkerInfo workers = 1;
+  repeated TaskInfo tasks = 2;
+}
+message QueryRequest { string sql = 1; }
+// Concatenate chunks in order to read a single Arrow IPC stream.
+message ResultChunk { bytes data = 1; }
+message TaskRequest {
+  string task_id = 1;
+  uint32 partition = 2;
+  PhysicalPlan plan = 3;
+}
+
+// A worker receives bound operators and table names. It never needs SQL or
+// coordinator-local file paths. Expression IDs are one-based, zero means
+// absent. Shared references preserve aggregate slots across SELECT and ORDER BY.
+message PhysicalPlan {
+  repeated Expr expressions = 1;
+  Scan first = 2;
+  repeated HashJoin joins = 3;
+  uint32 residual = 4;
+  repeated uint32 group_by = 5;
+  repeated uint32 aggregates = 6;
+  repeated Order order_by = 7;
+  repeated Target targets = 8;
+  optional int64 limit = 9;
+  bytes output_schema = 10;
+}
+message Expr {
+  string op = 1;
+  string table = 2;
+  string text = 3;
+  repeated uint32 args = 4;
+}
+message Scan {
+  string table = 1;
+  string alias = 2;
+  repeated string columns = 3;
+  Range prune = 4;
+  uint32 filter = 5;
+}
+message Range {
+  string column = 1;
+  int64 min = 2;
+  int64 max = 3;
+}
+message HashJoin {
+  Scan right = 1;
+  repeated JoinKey keys = 2;
+  bool build_left = 3;
+}
+message JoinKey {
+  uint32 left = 1;
+  uint32 right = 2;
+}
+message Order {
+  uint32 expr = 1;
+  bool desc = 2;
+}
+message Target {
+  uint32 expr = 1;
+  string alias = 2;
+}
