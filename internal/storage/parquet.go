@@ -16,6 +16,7 @@ import (
 // distinct column, even when the output repeats one or hides the filter key.
 type parquetSource struct {
 	paths     []string
+	spans     []groupSpan
 	mem       memory.Allocator
 	batchSize int64
 	filter    *Range
@@ -96,7 +97,15 @@ func (s *parquetSource) prepare(ctx context.Context, names []string) error {
 	}
 
 	groups := make([]int, 0, s.file.NumRowGroups())
-	for i := range s.file.NumRowGroups() {
+	start, end := 0, s.file.NumRowGroups()
+	if len(s.spans) > 0 {
+		span := s.spans[0]
+		if span.groups != end {
+			return errors.New("row group count changed after planning")
+		}
+		start, end = span.start, span.end
+	}
+	for i := start; i < end; i++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -148,6 +157,9 @@ func (s *parquetSource) Next(ctx context.Context) (arrow.RecordBatch, error) {
 			return nil, errors.Join(err, s.Close())
 		}
 		s.paths = s.paths[1:]
+		if len(s.spans) > 0 {
+			s.spans = s.spans[1:]
+		}
 	}
 	return nil, io.EOF
 }

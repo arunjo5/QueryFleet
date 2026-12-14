@@ -21,6 +21,113 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type Exchange int32
+
+const (
+	Exchange_RETURN    Exchange = 0
+	Exchange_HASH      Exchange = 1
+	Exchange_BROADCAST Exchange = 2
+	Exchange_GATHER    Exchange = 3
+)
+
+// Enum value maps for Exchange.
+var (
+	Exchange_name = map[int32]string{
+		0: "RETURN",
+		1: "HASH",
+		2: "BROADCAST",
+		3: "GATHER",
+	}
+	Exchange_value = map[string]int32{
+		"RETURN":    0,
+		"HASH":      1,
+		"BROADCAST": 2,
+		"GATHER":    3,
+	}
+)
+
+func (x Exchange) Enum() *Exchange {
+	p := new(Exchange)
+	*p = x
+	return p
+}
+
+func (x Exchange) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Exchange) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_queryfleet_proto_enumTypes[0].Descriptor()
+}
+
+func (Exchange) Type() protoreflect.EnumType {
+	return &file_proto_queryfleet_proto_enumTypes[0]
+}
+
+func (x Exchange) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Exchange.Descriptor instead.
+func (Exchange) EnumDescriptor() ([]byte, []int) {
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{0}
+}
+
+type Stage_Phase int32
+
+const (
+	Stage_ROWS    Stage_Phase = 0
+	Stage_PARTIAL Stage_Phase = 1
+	Stage_FINAL   Stage_Phase = 2
+	Stage_OUTPUT  Stage_Phase = 3
+	Stage_SINGLE  Stage_Phase = 4
+)
+
+// Enum value maps for Stage_Phase.
+var (
+	Stage_Phase_name = map[int32]string{
+		0: "ROWS",
+		1: "PARTIAL",
+		2: "FINAL",
+		3: "OUTPUT",
+		4: "SINGLE",
+	}
+	Stage_Phase_value = map[string]int32{
+		"ROWS":    0,
+		"PARTIAL": 1,
+		"FINAL":   2,
+		"OUTPUT":  3,
+		"SINGLE":  4,
+	}
+)
+
+func (x Stage_Phase) Enum() *Stage_Phase {
+	p := new(Stage_Phase)
+	*p = x
+	return p
+}
+
+func (x Stage_Phase) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Stage_Phase) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_queryfleet_proto_enumTypes[1].Descriptor()
+}
+
+func (Stage_Phase) Type() protoreflect.EnumType {
+	return &file_proto_queryfleet_proto_enumTypes[1]
+}
+
+func (x Stage_Phase) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Stage_Phase.Descriptor instead.
+func (Stage_Phase) EnumDescriptor() ([]byte, []int) {
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{14, 0}
+}
+
 type Empty struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -266,6 +373,10 @@ type TaskInfo struct {
 	Partition     uint32                 `protobuf:"varint,3,opt,name=partition,proto3" json:"partition,omitempty"`
 	State         string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
 	Error         string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	QueryId       string                 `protobuf:"bytes,6,opt,name=query_id,json=queryId,proto3" json:"query_id,omitempty"`
+	StageId       uint32                 `protobuf:"varint,7,opt,name=stage_id,json=stageId,proto3" json:"stage_id,omitempty"`
+	Exchange      Exchange               `protobuf:"varint,8,opt,name=exchange,proto3,enum=queryfleet.v1.Exchange" json:"exchange,omitempty"`
+	Report        *TaskReport            `protobuf:"bytes,9,opt,name=report,proto3" json:"report,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -333,6 +444,34 @@ func (x *TaskInfo) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *TaskInfo) GetQueryId() string {
+	if x != nil {
+		return x.QueryId
+	}
+	return ""
+}
+
+func (x *TaskInfo) GetStageId() uint32 {
+	if x != nil {
+		return x.StageId
+	}
+	return 0
+}
+
+func (x *TaskInfo) GetExchange() Exchange {
+	if x != nil {
+		return x.Exchange
+	}
+	return Exchange_RETURN
+}
+
+func (x *TaskInfo) GetReport() *TaskReport {
+	if x != nil {
+		return x.Report
+	}
+	return nil
 }
 
 type ClusterStatus struct {
@@ -431,17 +570,114 @@ func (x *QueryRequest) GetSql() string {
 	return ""
 }
 
-// Concatenate chunks in order to read a single Arrow IPC stream.
+type QueryID struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryID) Reset() {
+	*x = QueryID{}
+	mi := &file_proto_queryfleet_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryID) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryID) ProtoMessage() {}
+
+func (x *QueryID) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_queryfleet_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryID.ProtoReflect.Descriptor instead.
+func (*QueryID) Descriptor() ([]byte, []int) {
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *QueryID) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type TaskReport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ShuffleBytes  int64                  `protobuf:"varint,1,opt,name=shuffle_bytes,json=shuffleBytes,proto3" json:"shuffle_bytes,omitempty"`
+	RemoteRows    int64                  `protobuf:"varint,2,opt,name=remote_rows,json=remoteRows,proto3" json:"remote_rows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskReport) Reset() {
+	*x = TaskReport{}
+	mi := &file_proto_queryfleet_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskReport) ProtoMessage() {}
+
+func (x *TaskReport) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_queryfleet_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TaskReport.ProtoReflect.Descriptor instead.
+func (*TaskReport) Descriptor() ([]byte, []int) {
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *TaskReport) GetShuffleBytes() int64 {
+	if x != nil {
+		return x.ShuffleBytes
+	}
+	return 0
+}
+
+func (x *TaskReport) GetRemoteRows() int64 {
+	if x != nil {
+		return x.RemoteRows
+	}
+	return 0
+}
+
+// Only Execute sends a terminal report. Query and Fetch carry IPC bytes.
 type ResultChunk struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Report        *TaskReport            `protobuf:"bytes,2,opt,name=report,proto3" json:"report,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ResultChunk) Reset() {
 	*x = ResultChunk{}
-	mi := &file_proto_queryfleet_proto_msgTypes[8]
+	mi := &file_proto_queryfleet_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -453,7 +689,7 @@ func (x *ResultChunk) String() string {
 func (*ResultChunk) ProtoMessage() {}
 
 func (x *ResultChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[8]
+	mi := &file_proto_queryfleet_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -466,7 +702,7 @@ func (x *ResultChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResultChunk.ProtoReflect.Descriptor instead.
 func (*ResultChunk) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{8}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ResultChunk) GetData() []byte {
@@ -476,18 +712,28 @@ func (x *ResultChunk) GetData() []byte {
 	return nil
 }
 
+func (x *ResultChunk) GetReport() *TaskReport {
+	if x != nil {
+		return x.Report
+	}
+	return nil
+}
+
 type TaskRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	Partition     uint32                 `protobuf:"varint,2,opt,name=partition,proto3" json:"partition,omitempty"`
 	Plan          *PhysicalPlan          `protobuf:"bytes,3,opt,name=plan,proto3" json:"plan,omitempty"`
+	QueryId       string                 `protobuf:"bytes,4,opt,name=query_id,json=queryId,proto3" json:"query_id,omitempty"`
+	Stage         *Stage                 `protobuf:"bytes,5,opt,name=stage,proto3" json:"stage,omitempty"`
+	Inputs        []*Location            `protobuf:"bytes,6,rep,name=inputs,proto3" json:"inputs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TaskRequest) Reset() {
 	*x = TaskRequest{}
-	mi := &file_proto_queryfleet_proto_msgTypes[9]
+	mi := &file_proto_queryfleet_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -499,7 +745,7 @@ func (x *TaskRequest) String() string {
 func (*TaskRequest) ProtoMessage() {}
 
 func (x *TaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[9]
+	mi := &file_proto_queryfleet_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -512,7 +758,7 @@ func (x *TaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskRequest.ProtoReflect.Descriptor instead.
 func (*TaskRequest) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{9}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TaskRequest) GetTaskId() string {
@@ -532,6 +778,369 @@ func (x *TaskRequest) GetPartition() uint32 {
 func (x *TaskRequest) GetPlan() *PhysicalPlan {
 	if x != nil {
 		return x.Plan
+	}
+	return nil
+}
+
+func (x *TaskRequest) GetQueryId() string {
+	if x != nil {
+		return x.QueryId
+	}
+	return ""
+}
+
+func (x *TaskRequest) GetStage() *Stage {
+	if x != nil {
+		return x.Stage
+	}
+	return nil
+}
+
+func (x *TaskRequest) GetInputs() []*Location {
+	if x != nil {
+		return x.Inputs
+	}
+	return nil
+}
+
+type Block struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	QueryId       string                 `protobuf:"bytes,1,opt,name=query_id,json=queryId,proto3" json:"query_id,omitempty"`
+	StageId       uint32                 `protobuf:"varint,2,opt,name=stage_id,json=stageId,proto3" json:"stage_id,omitempty"`
+	Partition     uint32                 `protobuf:"varint,3,opt,name=partition,proto3" json:"partition,omitempty"`
+	Bucket        uint32                 `protobuf:"varint,4,opt,name=bucket,proto3" json:"bucket,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Block) Reset() {
+	*x = Block{}
+	mi := &file_proto_queryfleet_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Block) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Block) ProtoMessage() {}
+
+func (x *Block) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_queryfleet_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Block.ProtoReflect.Descriptor instead.
+func (*Block) Descriptor() ([]byte, []int) {
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *Block) GetQueryId() string {
+	if x != nil {
+		return x.QueryId
+	}
+	return ""
+}
+
+func (x *Block) GetStageId() uint32 {
+	if x != nil {
+		return x.StageId
+	}
+	return 0
+}
+
+func (x *Block) GetPartition() uint32 {
+	if x != nil {
+		return x.Partition
+	}
+	return 0
+}
+
+func (x *Block) GetBucket() uint32 {
+	if x != nil {
+		return x.Bucket
+	}
+	return 0
+}
+
+type Location struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Address       string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	Block         *Block                 `protobuf:"bytes,2,opt,name=block,proto3" json:"block,omitempty"`
+	Remote        bool                   `protobuf:"varint,3,opt,name=remote,proto3" json:"remote,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Location) Reset() {
+	*x = Location{}
+	mi := &file_proto_queryfleet_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Location) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Location) ProtoMessage() {}
+
+func (x *Location) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_queryfleet_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Location.ProtoReflect.Descriptor instead.
+func (*Location) Descriptor() ([]byte, []int) {
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *Location) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *Location) GetBlock() *Block {
+	if x != nil {
+		return x.Block
+	}
+	return nil
+}
+
+func (x *Location) GetRemote() bool {
+	if x != nil {
+		return x.Remote
+	}
+	return false
+}
+
+type Stage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            uint32                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Partitions    uint32                 `protobuf:"varint,2,opt,name=partitions,proto3" json:"partitions,omitempty"`
+	Source        *Input                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Joins         []*JoinStep            `protobuf:"bytes,4,rep,name=joins,proto3" json:"joins,omitempty"`
+	Phase         Stage_Phase            `protobuf:"varint,5,opt,name=phase,proto3,enum=queryfleet.v1.Stage_Phase" json:"phase,omitempty"`
+	Exchange      Exchange               `protobuf:"varint,6,opt,name=exchange,proto3,enum=queryfleet.v1.Exchange" json:"exchange,omitempty"`
+	HashKeys      []string               `protobuf:"bytes,7,rep,name=hash_keys,json=hashKeys,proto3" json:"hash_keys,omitempty"`
+	Buckets       uint32                 `protobuf:"varint,8,opt,name=buckets,proto3" json:"buckets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Stage) Reset() {
+	*x = Stage{}
+	mi := &file_proto_queryfleet_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Stage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Stage) ProtoMessage() {}
+
+func (x *Stage) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_queryfleet_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Stage.ProtoReflect.Descriptor instead.
+func (*Stage) Descriptor() ([]byte, []int) {
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *Stage) GetId() uint32 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *Stage) GetPartitions() uint32 {
+	if x != nil {
+		return x.Partitions
+	}
+	return 0
+}
+
+func (x *Stage) GetSource() *Input {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *Stage) GetJoins() []*JoinStep {
+	if x != nil {
+		return x.Joins
+	}
+	return nil
+}
+
+func (x *Stage) GetPhase() Stage_Phase {
+	if x != nil {
+		return x.Phase
+	}
+	return Stage_ROWS
+}
+
+func (x *Stage) GetExchange() Exchange {
+	if x != nil {
+		return x.Exchange
+	}
+	return Exchange_RETURN
+}
+
+func (x *Stage) GetHashKeys() []string {
+	if x != nil {
+		return x.HashKeys
+	}
+	return nil
+}
+
+func (x *Stage) GetBuckets() uint32 {
+	if x != nil {
+		return x.Buckets
+	}
+	return 0
+}
+
+// A nonzero upstream selects an earlier stage. Otherwise scan zero is
+// the first table, and scan i+1 is the right table of join i.
+type Input struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Scan          uint32                 `protobuf:"varint,1,opt,name=scan,proto3" json:"scan,omitempty"`
+	Upstream      uint32                 `protobuf:"varint,2,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	Producers     uint32                 `protobuf:"varint,3,opt,name=producers,proto3" json:"producers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Input) Reset() {
+	*x = Input{}
+	mi := &file_proto_queryfleet_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Input) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Input) ProtoMessage() {}
+
+func (x *Input) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_queryfleet_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Input.ProtoReflect.Descriptor instead.
+func (*Input) Descriptor() ([]byte, []int) {
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *Input) GetScan() uint32 {
+	if x != nil {
+		return x.Scan
+	}
+	return 0
+}
+
+func (x *Input) GetUpstream() uint32 {
+	if x != nil {
+		return x.Upstream
+	}
+	return 0
+}
+
+func (x *Input) GetProducers() uint32 {
+	if x != nil {
+		return x.Producers
+	}
+	return 0
+}
+
+type JoinStep struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Index         uint32                 `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	Right         *Input                 `protobuf:"bytes,2,opt,name=right,proto3" json:"right,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JoinStep) Reset() {
+	*x = JoinStep{}
+	mi := &file_proto_queryfleet_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JoinStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JoinStep) ProtoMessage() {}
+
+func (x *JoinStep) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_queryfleet_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JoinStep.ProtoReflect.Descriptor instead.
+func (*JoinStep) Descriptor() ([]byte, []int) {
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *JoinStep) GetIndex() uint32 {
+	if x != nil {
+		return x.Index
+	}
+	return 0
+}
+
+func (x *JoinStep) GetRight() *Input {
+	if x != nil {
+		return x.Right
 	}
 	return nil
 }
@@ -557,7 +1166,7 @@ type PhysicalPlan struct {
 
 func (x *PhysicalPlan) Reset() {
 	*x = PhysicalPlan{}
-	mi := &file_proto_queryfleet_proto_msgTypes[10]
+	mi := &file_proto_queryfleet_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -569,7 +1178,7 @@ func (x *PhysicalPlan) String() string {
 func (*PhysicalPlan) ProtoMessage() {}
 
 func (x *PhysicalPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[10]
+	mi := &file_proto_queryfleet_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -582,7 +1191,7 @@ func (x *PhysicalPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PhysicalPlan.ProtoReflect.Descriptor instead.
 func (*PhysicalPlan) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{10}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PhysicalPlan) GetExpressions() []*Expr {
@@ -667,7 +1276,7 @@ type Expr struct {
 
 func (x *Expr) Reset() {
 	*x = Expr{}
-	mi := &file_proto_queryfleet_proto_msgTypes[11]
+	mi := &file_proto_queryfleet_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -679,7 +1288,7 @@ func (x *Expr) String() string {
 func (*Expr) ProtoMessage() {}
 
 func (x *Expr) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[11]
+	mi := &file_proto_queryfleet_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -692,7 +1301,7 @@ func (x *Expr) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Expr.ProtoReflect.Descriptor instead.
 func (*Expr) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{11}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Expr) GetOp() string {
@@ -730,13 +1339,15 @@ type Scan struct {
 	Columns       []string               `protobuf:"bytes,3,rep,name=columns,proto3" json:"columns,omitempty"`
 	Prune         *Range                 `protobuf:"bytes,4,opt,name=prune,proto3" json:"prune,omitempty"`
 	Filter        uint32                 `protobuf:"varint,5,opt,name=filter,proto3" json:"filter,omitempty"`
+	FileGroups    []uint32               `protobuf:"varint,6,rep,packed,name=file_groups,json=fileGroups,proto3" json:"file_groups,omitempty"`
+	Rows          int64                  `protobuf:"varint,7,opt,name=rows,proto3" json:"rows,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Scan) Reset() {
 	*x = Scan{}
-	mi := &file_proto_queryfleet_proto_msgTypes[12]
+	mi := &file_proto_queryfleet_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -748,7 +1359,7 @@ func (x *Scan) String() string {
 func (*Scan) ProtoMessage() {}
 
 func (x *Scan) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[12]
+	mi := &file_proto_queryfleet_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -761,7 +1372,7 @@ func (x *Scan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Scan.ProtoReflect.Descriptor instead.
 func (*Scan) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{12}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Scan) GetTable() string {
@@ -799,6 +1410,20 @@ func (x *Scan) GetFilter() uint32 {
 	return 0
 }
 
+func (x *Scan) GetFileGroups() []uint32 {
+	if x != nil {
+		return x.FileGroups
+	}
+	return nil
+}
+
+func (x *Scan) GetRows() int64 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
+}
+
 type Range struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Column        string                 `protobuf:"bytes,1,opt,name=column,proto3" json:"column,omitempty"`
@@ -810,7 +1435,7 @@ type Range struct {
 
 func (x *Range) Reset() {
 	*x = Range{}
-	mi := &file_proto_queryfleet_proto_msgTypes[13]
+	mi := &file_proto_queryfleet_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -822,7 +1447,7 @@ func (x *Range) String() string {
 func (*Range) ProtoMessage() {}
 
 func (x *Range) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[13]
+	mi := &file_proto_queryfleet_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -835,7 +1460,7 @@ func (x *Range) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Range.ProtoReflect.Descriptor instead.
 func (*Range) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{13}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Range) GetColumn() string {
@@ -870,7 +1495,7 @@ type HashJoin struct {
 
 func (x *HashJoin) Reset() {
 	*x = HashJoin{}
-	mi := &file_proto_queryfleet_proto_msgTypes[14]
+	mi := &file_proto_queryfleet_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -882,7 +1507,7 @@ func (x *HashJoin) String() string {
 func (*HashJoin) ProtoMessage() {}
 
 func (x *HashJoin) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[14]
+	mi := &file_proto_queryfleet_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -895,7 +1520,7 @@ func (x *HashJoin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HashJoin.ProtoReflect.Descriptor instead.
 func (*HashJoin) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{14}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *HashJoin) GetRight() *Scan {
@@ -929,7 +1554,7 @@ type JoinKey struct {
 
 func (x *JoinKey) Reset() {
 	*x = JoinKey{}
-	mi := &file_proto_queryfleet_proto_msgTypes[15]
+	mi := &file_proto_queryfleet_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -941,7 +1566,7 @@ func (x *JoinKey) String() string {
 func (*JoinKey) ProtoMessage() {}
 
 func (x *JoinKey) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[15]
+	mi := &file_proto_queryfleet_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -954,7 +1579,7 @@ func (x *JoinKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinKey.ProtoReflect.Descriptor instead.
 func (*JoinKey) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{15}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *JoinKey) GetLeft() uint32 {
@@ -981,7 +1606,7 @@ type Order struct {
 
 func (x *Order) Reset() {
 	*x = Order{}
-	mi := &file_proto_queryfleet_proto_msgTypes[16]
+	mi := &file_proto_queryfleet_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -993,7 +1618,7 @@ func (x *Order) String() string {
 func (*Order) ProtoMessage() {}
 
 func (x *Order) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[16]
+	mi := &file_proto_queryfleet_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1006,7 +1631,7 @@ func (x *Order) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Order.ProtoReflect.Descriptor instead.
 func (*Order) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{16}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *Order) GetExpr() uint32 {
@@ -1033,7 +1658,7 @@ type Target struct {
 
 func (x *Target) Reset() {
 	*x = Target{}
-	mi := &file_proto_queryfleet_proto_msgTypes[17]
+	mi := &file_proto_queryfleet_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1045,7 +1670,7 @@ func (x *Target) String() string {
 func (*Target) ProtoMessage() {}
 
 func (x *Target) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_queryfleet_proto_msgTypes[17]
+	mi := &file_proto_queryfleet_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1058,7 +1683,7 @@ func (x *Target) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Target.ProtoReflect.Descriptor instead.
 func (*Target) Descriptor() ([]byte, []int) {
-	return file_proto_queryfleet_proto_rawDescGZIP(), []int{17}
+	return file_proto_queryfleet_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Target) GetExpr() uint32 {
@@ -1092,24 +1717,74 @@ const file_proto_queryfleet_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04busy\x18\x03 \x01(\bR\x04busy\x12)\n" +
-	"\x11last_seen_unix_ms\x18\x04 \x01(\x03R\x0elastSeenUnixMs\"\x81\x01\n" +
+	"\x11last_seen_unix_ms\x18\x04 \x01(\x03R\x0elastSeenUnixMs\"\x9f\x02\n" +
 	"\bTaskInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12\x1c\n" +
 	"\tpartition\x18\x03 \x01(\rR\tpartition\x12\x14\n" +
 	"\x05state\x18\x04 \x01(\tR\x05state\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"s\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\x12\x19\n" +
+	"\bquery_id\x18\x06 \x01(\tR\aqueryId\x12\x19\n" +
+	"\bstage_id\x18\a \x01(\rR\astageId\x123\n" +
+	"\bexchange\x18\b \x01(\x0e2\x17.queryfleet.v1.ExchangeR\bexchange\x121\n" +
+	"\x06report\x18\t \x01(\v2\x19.queryfleet.v1.TaskReportR\x06report\"s\n" +
 	"\rClusterStatus\x123\n" +
 	"\aworkers\x18\x01 \x03(\v2\x19.queryfleet.v1.WorkerInfoR\aworkers\x12-\n" +
 	"\x05tasks\x18\x02 \x03(\v2\x17.queryfleet.v1.TaskInfoR\x05tasks\" \n" +
 	"\fQueryRequest\x12\x10\n" +
-	"\x03sql\x18\x01 \x01(\tR\x03sql\"!\n" +
+	"\x03sql\x18\x01 \x01(\tR\x03sql\"\x19\n" +
+	"\aQueryID\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"R\n" +
+	"\n" +
+	"TaskReport\x12#\n" +
+	"\rshuffle_bytes\x18\x01 \x01(\x03R\fshuffleBytes\x12\x1f\n" +
+	"\vremote_rows\x18\x02 \x01(\x03R\n" +
+	"remoteRows\"T\n" +
 	"\vResultChunk\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"u\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x121\n" +
+	"\x06report\x18\x02 \x01(\v2\x19.queryfleet.v1.TaskReportR\x06report\"\xed\x01\n" +
 	"\vTaskRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1c\n" +
 	"\tpartition\x18\x02 \x01(\rR\tpartition\x12/\n" +
-	"\x04plan\x18\x03 \x01(\v2\x1b.queryfleet.v1.PhysicalPlanR\x04plan\"\xa2\x03\n" +
+	"\x04plan\x18\x03 \x01(\v2\x1b.queryfleet.v1.PhysicalPlanR\x04plan\x12\x19\n" +
+	"\bquery_id\x18\x04 \x01(\tR\aqueryId\x12*\n" +
+	"\x05stage\x18\x05 \x01(\v2\x14.queryfleet.v1.StageR\x05stage\x12/\n" +
+	"\x06inputs\x18\x06 \x03(\v2\x17.queryfleet.v1.LocationR\x06inputs\"s\n" +
+	"\x05Block\x12\x19\n" +
+	"\bquery_id\x18\x01 \x01(\tR\aqueryId\x12\x19\n" +
+	"\bstage_id\x18\x02 \x01(\rR\astageId\x12\x1c\n" +
+	"\tpartition\x18\x03 \x01(\rR\tpartition\x12\x16\n" +
+	"\x06bucket\x18\x04 \x01(\rR\x06bucket\"h\n" +
+	"\bLocation\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\tR\aaddress\x12*\n" +
+	"\x05block\x18\x02 \x01(\v2\x14.queryfleet.v1.BlockR\x05block\x12\x16\n" +
+	"\x06remote\x18\x03 \x01(\bR\x06remote\"\xf5\x02\n" +
+	"\x05Stage\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\rR\x02id\x12\x1e\n" +
+	"\n" +
+	"partitions\x18\x02 \x01(\rR\n" +
+	"partitions\x12,\n" +
+	"\x06source\x18\x03 \x01(\v2\x14.queryfleet.v1.InputR\x06source\x12-\n" +
+	"\x05joins\x18\x04 \x03(\v2\x17.queryfleet.v1.JoinStepR\x05joins\x120\n" +
+	"\x05phase\x18\x05 \x01(\x0e2\x1a.queryfleet.v1.Stage.PhaseR\x05phase\x123\n" +
+	"\bexchange\x18\x06 \x01(\x0e2\x17.queryfleet.v1.ExchangeR\bexchange\x12\x1b\n" +
+	"\thash_keys\x18\a \x03(\tR\bhashKeys\x12\x18\n" +
+	"\abuckets\x18\b \x01(\rR\abuckets\"A\n" +
+	"\x05Phase\x12\b\n" +
+	"\x04ROWS\x10\x00\x12\v\n" +
+	"\aPARTIAL\x10\x01\x12\t\n" +
+	"\x05FINAL\x10\x02\x12\n" +
+	"\n" +
+	"\x06OUTPUT\x10\x03\x12\n" +
+	"\n" +
+	"\x06SINGLE\x10\x04\"U\n" +
+	"\x05Input\x12\x12\n" +
+	"\x04scan\x18\x01 \x01(\rR\x04scan\x12\x1a\n" +
+	"\bupstream\x18\x02 \x01(\rR\bupstream\x12\x1c\n" +
+	"\tproducers\x18\x03 \x01(\rR\tproducers\"L\n" +
+	"\bJoinStep\x12\x14\n" +
+	"\x05index\x18\x01 \x01(\rR\x05index\x12*\n" +
+	"\x05right\x18\x02 \x01(\v2\x14.queryfleet.v1.InputR\x05right\"\xa2\x03\n" +
 	"\fPhysicalPlan\x125\n" +
 	"\vexpressions\x18\x01 \x03(\v2\x13.queryfleet.v1.ExprR\vexpressions\x12)\n" +
 	"\x05first\x18\x02 \x01(\v2\x13.queryfleet.v1.ScanR\x05first\x12-\n" +
@@ -1129,13 +1804,16 @@ const file_proto_queryfleet_proto_rawDesc = "" +
 	"\x02op\x18\x01 \x01(\tR\x02op\x12\x14\n" +
 	"\x05table\x18\x02 \x01(\tR\x05table\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x12\n" +
-	"\x04args\x18\x04 \x03(\rR\x04args\"\x90\x01\n" +
+	"\x04args\x18\x04 \x03(\rR\x04args\"\xc5\x01\n" +
 	"\x04Scan\x12\x14\n" +
 	"\x05table\x18\x01 \x01(\tR\x05table\x12\x14\n" +
 	"\x05alias\x18\x02 \x01(\tR\x05alias\x12\x18\n" +
 	"\acolumns\x18\x03 \x03(\tR\acolumns\x12*\n" +
 	"\x05prune\x18\x04 \x01(\v2\x14.queryfleet.v1.RangeR\x05prune\x12\x16\n" +
-	"\x06filter\x18\x05 \x01(\rR\x06filter\"C\n" +
+	"\x06filter\x18\x05 \x01(\rR\x06filter\x12\x1f\n" +
+	"\vfile_groups\x18\x06 \x03(\rR\n" +
+	"fileGroups\x12\x12\n" +
+	"\x04rows\x18\a \x01(\x03R\x04rows\"C\n" +
 	"\x05Range\x12\x16\n" +
 	"\x06column\x18\x01 \x01(\tR\x06column\x12\x10\n" +
 	"\x03min\x18\x02 \x01(\x03R\x03min\x12\x10\n" +
@@ -1153,14 +1831,23 @@ const file_proto_queryfleet_proto_rawDesc = "" +
 	"\x04desc\x18\x02 \x01(\bR\x04desc\"2\n" +
 	"\x06Target\x12\x12\n" +
 	"\x04expr\x18\x01 \x01(\rR\x04expr\x12\x14\n" +
-	"\x05alias\x18\x02 \x01(\tR\x05alias2\x86\x02\n" +
+	"\x05alias\x18\x02 \x01(\tR\x05alias*;\n" +
+	"\bExchange\x12\n" +
+	"\n" +
+	"\x06RETURN\x10\x00\x12\b\n" +
+	"\x04HASH\x10\x01\x12\r\n" +
+	"\tBROADCAST\x10\x02\x12\n" +
+	"\n" +
+	"\x06GATHER\x10\x032\x86\x02\n" +
 	"\vCoordinator\x12;\n" +
 	"\bRegister\x12\x1b.queryfleet.v1.Registration\x1a\x12.queryfleet.v1.Ack\x128\n" +
 	"\tHeartbeat\x12\x17.queryfleet.v1.WorkerID\x1a\x12.queryfleet.v1.Ack\x12<\n" +
 	"\x06Status\x12\x14.queryfleet.v1.Empty\x1a\x1c.queryfleet.v1.ClusterStatus\x12B\n" +
-	"\x05Query\x12\x1b.queryfleet.v1.QueryRequest\x1a\x1a.queryfleet.v1.ResultChunk0\x012M\n" +
+	"\x05Query\x12\x1b.queryfleet.v1.QueryRequest\x1a\x1a.queryfleet.v1.ResultChunk0\x012\xbe\x01\n" +
 	"\x06Worker\x12C\n" +
-	"\aExecute\x12\x1a.queryfleet.v1.TaskRequest\x1a\x1a.queryfleet.v1.ResultChunk0\x01B\x1bZ\x19queryfleet/internal/rpcpbb\x06proto3"
+	"\aExecute\x12\x1a.queryfleet.v1.TaskRequest\x1a\x1a.queryfleet.v1.ResultChunk0\x01\x12;\n" +
+	"\x05Fetch\x12\x14.queryfleet.v1.Block\x1a\x1a.queryfleet.v1.ResultChunk0\x01\x122\n" +
+	"\x04Drop\x12\x16.queryfleet.v1.QueryID\x1a\x12.queryfleet.v1.AckB\x1bZ\x19queryfleet/internal/rpcpbb\x06proto3"
 
 var (
 	file_proto_queryfleet_proto_rawDescOnce sync.Once
@@ -1174,54 +1861,79 @@ func file_proto_queryfleet_proto_rawDescGZIP() []byte {
 	return file_proto_queryfleet_proto_rawDescData
 }
 
-var file_proto_queryfleet_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_proto_queryfleet_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_proto_queryfleet_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_proto_queryfleet_proto_goTypes = []any{
-	(*Empty)(nil),         // 0: queryfleet.v1.Empty
-	(*Ack)(nil),           // 1: queryfleet.v1.Ack
-	(*WorkerID)(nil),      // 2: queryfleet.v1.WorkerID
-	(*Registration)(nil),  // 3: queryfleet.v1.Registration
-	(*WorkerInfo)(nil),    // 4: queryfleet.v1.WorkerInfo
-	(*TaskInfo)(nil),      // 5: queryfleet.v1.TaskInfo
-	(*ClusterStatus)(nil), // 6: queryfleet.v1.ClusterStatus
-	(*QueryRequest)(nil),  // 7: queryfleet.v1.QueryRequest
-	(*ResultChunk)(nil),   // 8: queryfleet.v1.ResultChunk
-	(*TaskRequest)(nil),   // 9: queryfleet.v1.TaskRequest
-	(*PhysicalPlan)(nil),  // 10: queryfleet.v1.PhysicalPlan
-	(*Expr)(nil),          // 11: queryfleet.v1.Expr
-	(*Scan)(nil),          // 12: queryfleet.v1.Scan
-	(*Range)(nil),         // 13: queryfleet.v1.Range
-	(*HashJoin)(nil),      // 14: queryfleet.v1.HashJoin
-	(*JoinKey)(nil),       // 15: queryfleet.v1.JoinKey
-	(*Order)(nil),         // 16: queryfleet.v1.Order
-	(*Target)(nil),        // 17: queryfleet.v1.Target
+	(Exchange)(0),         // 0: queryfleet.v1.Exchange
+	(Stage_Phase)(0),      // 1: queryfleet.v1.Stage.Phase
+	(*Empty)(nil),         // 2: queryfleet.v1.Empty
+	(*Ack)(nil),           // 3: queryfleet.v1.Ack
+	(*WorkerID)(nil),      // 4: queryfleet.v1.WorkerID
+	(*Registration)(nil),  // 5: queryfleet.v1.Registration
+	(*WorkerInfo)(nil),    // 6: queryfleet.v1.WorkerInfo
+	(*TaskInfo)(nil),      // 7: queryfleet.v1.TaskInfo
+	(*ClusterStatus)(nil), // 8: queryfleet.v1.ClusterStatus
+	(*QueryRequest)(nil),  // 9: queryfleet.v1.QueryRequest
+	(*QueryID)(nil),       // 10: queryfleet.v1.QueryID
+	(*TaskReport)(nil),    // 11: queryfleet.v1.TaskReport
+	(*ResultChunk)(nil),   // 12: queryfleet.v1.ResultChunk
+	(*TaskRequest)(nil),   // 13: queryfleet.v1.TaskRequest
+	(*Block)(nil),         // 14: queryfleet.v1.Block
+	(*Location)(nil),      // 15: queryfleet.v1.Location
+	(*Stage)(nil),         // 16: queryfleet.v1.Stage
+	(*Input)(nil),         // 17: queryfleet.v1.Input
+	(*JoinStep)(nil),      // 18: queryfleet.v1.JoinStep
+	(*PhysicalPlan)(nil),  // 19: queryfleet.v1.PhysicalPlan
+	(*Expr)(nil),          // 20: queryfleet.v1.Expr
+	(*Scan)(nil),          // 21: queryfleet.v1.Scan
+	(*Range)(nil),         // 22: queryfleet.v1.Range
+	(*HashJoin)(nil),      // 23: queryfleet.v1.HashJoin
+	(*JoinKey)(nil),       // 24: queryfleet.v1.JoinKey
+	(*Order)(nil),         // 25: queryfleet.v1.Order
+	(*Target)(nil),        // 26: queryfleet.v1.Target
 }
 var file_proto_queryfleet_proto_depIdxs = []int32{
-	4,  // 0: queryfleet.v1.ClusterStatus.workers:type_name -> queryfleet.v1.WorkerInfo
-	5,  // 1: queryfleet.v1.ClusterStatus.tasks:type_name -> queryfleet.v1.TaskInfo
-	10, // 2: queryfleet.v1.TaskRequest.plan:type_name -> queryfleet.v1.PhysicalPlan
-	11, // 3: queryfleet.v1.PhysicalPlan.expressions:type_name -> queryfleet.v1.Expr
-	12, // 4: queryfleet.v1.PhysicalPlan.first:type_name -> queryfleet.v1.Scan
-	14, // 5: queryfleet.v1.PhysicalPlan.joins:type_name -> queryfleet.v1.HashJoin
-	16, // 6: queryfleet.v1.PhysicalPlan.order_by:type_name -> queryfleet.v1.Order
-	17, // 7: queryfleet.v1.PhysicalPlan.targets:type_name -> queryfleet.v1.Target
-	13, // 8: queryfleet.v1.Scan.prune:type_name -> queryfleet.v1.Range
-	12, // 9: queryfleet.v1.HashJoin.right:type_name -> queryfleet.v1.Scan
-	15, // 10: queryfleet.v1.HashJoin.keys:type_name -> queryfleet.v1.JoinKey
-	3,  // 11: queryfleet.v1.Coordinator.Register:input_type -> queryfleet.v1.Registration
-	2,  // 12: queryfleet.v1.Coordinator.Heartbeat:input_type -> queryfleet.v1.WorkerID
-	0,  // 13: queryfleet.v1.Coordinator.Status:input_type -> queryfleet.v1.Empty
-	7,  // 14: queryfleet.v1.Coordinator.Query:input_type -> queryfleet.v1.QueryRequest
-	9,  // 15: queryfleet.v1.Worker.Execute:input_type -> queryfleet.v1.TaskRequest
-	1,  // 16: queryfleet.v1.Coordinator.Register:output_type -> queryfleet.v1.Ack
-	1,  // 17: queryfleet.v1.Coordinator.Heartbeat:output_type -> queryfleet.v1.Ack
-	6,  // 18: queryfleet.v1.Coordinator.Status:output_type -> queryfleet.v1.ClusterStatus
-	8,  // 19: queryfleet.v1.Coordinator.Query:output_type -> queryfleet.v1.ResultChunk
-	8,  // 20: queryfleet.v1.Worker.Execute:output_type -> queryfleet.v1.ResultChunk
-	16, // [16:21] is the sub-list for method output_type
-	11, // [11:16] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	0,  // 0: queryfleet.v1.TaskInfo.exchange:type_name -> queryfleet.v1.Exchange
+	11, // 1: queryfleet.v1.TaskInfo.report:type_name -> queryfleet.v1.TaskReport
+	6,  // 2: queryfleet.v1.ClusterStatus.workers:type_name -> queryfleet.v1.WorkerInfo
+	7,  // 3: queryfleet.v1.ClusterStatus.tasks:type_name -> queryfleet.v1.TaskInfo
+	11, // 4: queryfleet.v1.ResultChunk.report:type_name -> queryfleet.v1.TaskReport
+	19, // 5: queryfleet.v1.TaskRequest.plan:type_name -> queryfleet.v1.PhysicalPlan
+	16, // 6: queryfleet.v1.TaskRequest.stage:type_name -> queryfleet.v1.Stage
+	15, // 7: queryfleet.v1.TaskRequest.inputs:type_name -> queryfleet.v1.Location
+	14, // 8: queryfleet.v1.Location.block:type_name -> queryfleet.v1.Block
+	17, // 9: queryfleet.v1.Stage.source:type_name -> queryfleet.v1.Input
+	18, // 10: queryfleet.v1.Stage.joins:type_name -> queryfleet.v1.JoinStep
+	1,  // 11: queryfleet.v1.Stage.phase:type_name -> queryfleet.v1.Stage.Phase
+	0,  // 12: queryfleet.v1.Stage.exchange:type_name -> queryfleet.v1.Exchange
+	17, // 13: queryfleet.v1.JoinStep.right:type_name -> queryfleet.v1.Input
+	20, // 14: queryfleet.v1.PhysicalPlan.expressions:type_name -> queryfleet.v1.Expr
+	21, // 15: queryfleet.v1.PhysicalPlan.first:type_name -> queryfleet.v1.Scan
+	23, // 16: queryfleet.v1.PhysicalPlan.joins:type_name -> queryfleet.v1.HashJoin
+	25, // 17: queryfleet.v1.PhysicalPlan.order_by:type_name -> queryfleet.v1.Order
+	26, // 18: queryfleet.v1.PhysicalPlan.targets:type_name -> queryfleet.v1.Target
+	22, // 19: queryfleet.v1.Scan.prune:type_name -> queryfleet.v1.Range
+	21, // 20: queryfleet.v1.HashJoin.right:type_name -> queryfleet.v1.Scan
+	24, // 21: queryfleet.v1.HashJoin.keys:type_name -> queryfleet.v1.JoinKey
+	5,  // 22: queryfleet.v1.Coordinator.Register:input_type -> queryfleet.v1.Registration
+	4,  // 23: queryfleet.v1.Coordinator.Heartbeat:input_type -> queryfleet.v1.WorkerID
+	2,  // 24: queryfleet.v1.Coordinator.Status:input_type -> queryfleet.v1.Empty
+	9,  // 25: queryfleet.v1.Coordinator.Query:input_type -> queryfleet.v1.QueryRequest
+	13, // 26: queryfleet.v1.Worker.Execute:input_type -> queryfleet.v1.TaskRequest
+	14, // 27: queryfleet.v1.Worker.Fetch:input_type -> queryfleet.v1.Block
+	10, // 28: queryfleet.v1.Worker.Drop:input_type -> queryfleet.v1.QueryID
+	3,  // 29: queryfleet.v1.Coordinator.Register:output_type -> queryfleet.v1.Ack
+	3,  // 30: queryfleet.v1.Coordinator.Heartbeat:output_type -> queryfleet.v1.Ack
+	8,  // 31: queryfleet.v1.Coordinator.Status:output_type -> queryfleet.v1.ClusterStatus
+	12, // 32: queryfleet.v1.Coordinator.Query:output_type -> queryfleet.v1.ResultChunk
+	12, // 33: queryfleet.v1.Worker.Execute:output_type -> queryfleet.v1.ResultChunk
+	12, // 34: queryfleet.v1.Worker.Fetch:output_type -> queryfleet.v1.ResultChunk
+	3,  // 35: queryfleet.v1.Worker.Drop:output_type -> queryfleet.v1.Ack
+	29, // [29:36] is the sub-list for method output_type
+	22, // [22:29] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_proto_queryfleet_proto_init() }
@@ -1229,19 +1941,20 @@ func file_proto_queryfleet_proto_init() {
 	if File_proto_queryfleet_proto != nil {
 		return
 	}
-	file_proto_queryfleet_proto_msgTypes[10].OneofWrappers = []any{}
+	file_proto_queryfleet_proto_msgTypes[17].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_queryfleet_proto_rawDesc), len(file_proto_queryfleet_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   18,
+			NumEnums:      2,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   2,
 		},
 		GoTypes:           file_proto_queryfleet_proto_goTypes,
 		DependencyIndexes: file_proto_queryfleet_proto_depIdxs,
+		EnumInfos:         file_proto_queryfleet_proto_enumTypes,
 		MessageInfos:      file_proto_queryfleet_proto_msgTypes,
 	}.Build()
 	File_proto_queryfleet_proto = out.File

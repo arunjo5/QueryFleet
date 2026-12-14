@@ -146,3 +146,33 @@ The generated Go files live in `internal/rpcpb` so ordinary builds need no proto
 protoc --go_out=. --go_opt=module=queryfleet \
   --go-grpc_out=. --go-grpc_opt=module=queryfleet proto/queryfleet.proto
 ```
+
+## Stage 5 — Distributed execution and shuffle
+
+### Partition row groups before pruning
+
+The coordinator checks that all file schemas match and includes the number of row groups per file in the bound plan. Individual tasks may never open the same files, so a worker alone cannot catch every mismatch. Each scan task owns a contiguous slice of the row groups in filename order. Partitioning by file alone would leave workers idle when a table has fewer files than workers. Splitting before applying footer predicates keeps ownership independent of which groups survive. An empty partition still reads a footer to provide a schema. Files must remain unchanged during the query.
+
+### Cut the pipeline at exchanges
+
+The [stage planner](internal/stages/plan.go) builds a producer-first list. Each stage names its scans, joins and incoming exchanges using indices into the bound plan. That keeps expression identity intact and avoids constructing a new SQL statement per task. The coordinator fixes the partition count from the number of live workers at planning time. One worker, a single row group without joins, or LIMIT 0 uses the direct execution path.
+
+A task writes one Arrow IPC stream per destination bucket on its own disk. It hashes the same encoded key used by joins and GROUP BY with FNV-1a. A process-specific hash seed could send equal keys to different workers. Hash collisions are safe because the receiving operators still compare full keys. Empty buckets carry a schema. A directory rename publishes all of a task's buckets together after the files close.
+
+The [dispatcher](internal/cluster/dispatch.go) waits for a stage to finish before starting its consumers. Pipelining could overlap stages, but would require handling incomplete inputs and coordinating producers with consumers that compete for the same worker slots. Consumers fetch one bucket from each producer in partition order regardless of task completion order. The same gRPC Fetch path handles local and remote buckets. The coordinator tracks locations and forwards only the final result.
+
+### Broadcast small tables and repartition large joins
+
+A hash exchange on both sides places equal composite keys together even if the two scans split the data differently. For a small base table, a single producer writes one copy and each join partition fetches it. This saves a shuffle of the other side. The initial cutoff is 16,384 rows from Parquet footers, chosen to cover the small SF1 dimension tables. Row counts ignore column width and filter selectivity. Broadcasting an intermediate join on that estimate could replicate a much larger result than expected.
+
+### Merge aggregate state before projection
+
+Each partition applies remaining filters and computes partial groups. Equal group keys hash to the same final task. MIN and MAX merge their winning values, COUNT adds counts, and SUM adds subtotals. AVG carries an unrounded subtotal and its non-null count. Averaging partition means would give a one-row partition the same weight as a thousand-row partition. Integer subtotals travel as Decimal128 with an Arrow field marker so a temporary overflow of the 64-bit result type does not reject a valid final sum.
+
+One task gathers the reduced rows, sorts on the original keys, evaluates projections and applies LIMIT once. Applying LIMIT independently could change which rows survive. Without grouping keys, this task also merges the global aggregate. A distributed sort would reduce peak memory for large results but requires another partitioning strategy.
+
+### Keep shuffle files local to a query
+
+A random query ID separates concurrent tasks and coordinator restarts. Workers derive filenames from that ID and numeric stage, partition and bucket IDs. Each worker owns a private scratch directory. A shared filesystem for shuffle would hide network transfers and allow consumers to bypass the producing worker.
+
+The coordinator sends Drop to producers after success, failure or cancellation with a separate cleanup deadline. A missing block or failed fetch aborts the query. A hard process crash may leave temporary files behind. Status records the number of bytes written and rows received from distinct workers so tests can distinguish actual exchange traffic from empty files and local reads.

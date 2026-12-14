@@ -26,6 +26,11 @@ import (
 
 func table(t *testing.T, id int64) execution.Tables {
 	t.Helper()
+	return groupedTable(t, []int64{id})
+}
+
+func groupedTable(t *testing.T, groups ...[]int64) execution.Tables {
+	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "items")
 	if err := os.Mkdir(dir, 0700); err != nil {
@@ -34,16 +39,19 @@ func table(t *testing.T, id int64) execution.Tables {
 	schema := arrow.NewSchema([]arrow.Field{{Name: "id", Type: arrow.PrimitiveTypes.Int64}}, nil)
 	b := array.NewRecordBuilder(memory.DefaultAllocator, schema)
 	defer b.Release()
-	b.Field(0).(*array.Int64Builder).Append(id)
-	record := b.NewRecordBatch()
-	defer record.Release()
 	var data bytes.Buffer
 	writer, err := pqarrow.NewFileWriter(schema, &data, nil, pqarrow.DefaultWriterProps())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writer.Write(record); err != nil {
-		t.Fatal(err)
+	for _, group := range groups {
+		b.Field(0).(*array.Int64Builder).AppendValues(group, nil)
+		record := b.NewRecordBatch()
+		err := writer.Write(record)
+		record.Release()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)

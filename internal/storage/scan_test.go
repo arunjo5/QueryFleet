@@ -213,6 +213,9 @@ func TestScanRejectsInvalidInput(t *testing.T) {
 	other := arrow.NewSchema([]arrow.Field{{Name: "id", Type: arrow.PrimitiveTypes.Int32}}, nil)
 	writeFile(t, filepath.Join(dir, "b.parquet"), other, true, `[{"id":2}]`)
 	expectScanError(t, dir, storage.Options{})
+	if _, _, err := storage.InspectLayout(t.Context(), dir); err == nil {
+		t.Fatal("would split incompatible files across workers")
+	}
 }
 
 // Later files may be opened lazily, so check both construction and iteration.
@@ -254,4 +257,46 @@ func TestPruneOnlyLeavesExactFilteringToCaller(t *testing.T) {
 		t.Errorf("stats: %+v", s.Stats())
 	}
 	expectScanError(t, dir, storage.Options{Filter: r, Prune: r})
+}
+
+func TestRowGroupPartitions(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.parquet"), items, true, `[{"id":1}]`, `[{"id":2}]`, `[{"id":3}]`)
+	writeFile(t, filepath.Join(dir, "b.parquet"), items, true, `[{"id":4},{"id":5}]`, `[{"id":6}]`)
+	_, layout, err := storage.InspectLayout(t.Context(), dir)
+	if err != nil || layout.Rows != 6 || !slices.Equal(layout.FileGroups, []uint32{3, 2}) {
+		t.Fatal(layout, err)
+	}
+	for _, width := range []int{1, 2, 4, 8} {
+		var got []string
+		var read, skipped int64
+		for i := range width {
+			scan := openScan(t, dir, storage.Options{Partition: &storage.Partition{Layout: layout, Index: i, Count: width}, Columns: []string{"id"}, Prune: &storage.Range{Column: "id", Min: 2, Max: 6}})
+			for {
+				b, err := scan.Next(t.Context())
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				for j := range int(b.NumRows()) {
+					got = append(got, b.Column(0).ValueStr(j))
+				}
+				b.Release()
+			}
+			read += scan.Stats().RowGroupsRead
+			skipped += scan.Stats().RowGroupsSkipped
+			scan.Close()
+		}
+		if !slices.Equal(got, []string{"2", "3", "4", "5", "6"}) || read != 4 || skipped != 1 {
+			t.Fatalf("width %d: %v, read=%d skipped=%d", width, got, read, skipped)
+		}
+	}
+	for _, bad := range []storage.Partition{{Layout: layout, Count: 2, Index: 2}, {Layout: layout, Count: 0}, {Count: 1}, {Layout: storage.Layout{FileGroups: []uint32{4, 2}}, Count: 1}} {
+		if s, err := storage.Open(t.Context(), dir, storage.Options{Partition: &bad}); err == nil {
+			s.Close()
+			t.Fatal("accepted invalid partition", bad)
+		}
+	}
 }

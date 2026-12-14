@@ -3,8 +3,8 @@ package cluster
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
-	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -19,6 +19,7 @@ import (
 	"queryfleet/internal/planwire"
 	pb "queryfleet/internal/rpcpb"
 	"queryfleet/internal/scheduler"
+	"queryfleet/internal/stages"
 )
 
 type Coordinator struct {
@@ -64,12 +65,17 @@ func (c *Coordinator) Status(context.Context, *pb.Empty) (*pb.ClusterStatus, err
 		out.Workers = append(out.Workers, &pb.WorkerInfo{Id: w.ID, Address: w.Address, Busy: w.Busy, LastSeenUnixMs: w.LastSeen.UnixMilli()})
 	}
 	for _, t := range tasks {
-		out.Tasks = append(out.Tasks, &pb.TaskInfo{Id: t.ID, Partition: t.Partition, WorkerId: t.WorkerID, State: t.State, Error: t.Error})
+		out.Tasks = append(out.Tasks, &pb.TaskInfo{
+			Id: t.ID, Partition: t.Partition, WorkerId: t.WorkerID,
+			State: t.State, Error: t.Error,
+			QueryId: t.QueryID, StageId: t.StageID, Exchange: t.Exchange,
+			Report: &pb.TaskReport{RemoteRows: t.RemoteRows, ShuffleBytes: t.ShuffleBytes},
+		})
 	}
 	return out, nil
 }
 
-func (c *Coordinator) Query(req *pb.QueryRequest, out grpc.ServerStreamingServer[pb.ResultChunk]) (err error) {
+func (c *Coordinator) Query(req *pb.QueryRequest, out grpc.ServerStreamingServer[pb.ResultChunk]) error {
 	ctx := out.Context()
 	plan, err := c.tables.Plan(ctx, req.Sql)
 	if err != nil {
@@ -79,42 +85,14 @@ func (c *Coordinator) Query(req *pb.QueryRequest, out grpc.ServerStreamingServer
 	if err != nil {
 		return rpcError(ctx, codes.Internal, err)
 	}
-	task, err := c.tasks.Acquire(ctx)
-	if err != nil {
-		return rpcError(ctx, codes.Unavailable, err)
+	workers, _ := c.tasks.Snapshot()
+	graph := stages.Build(plan, uint32(len(workers)))
+	run := queryRun{
+		id: rand.Text(), scheduler: c.tasks, plan: wire,
+		stages: graph, tasks: make([][]scheduler.Task, len(graph)),
 	}
-	defer func() {
-		if ctx.Err() != nil {
-			c.tasks.Finish(task.ID, ctx.Err())
-		} else {
-			c.tasks.Finish(task.ID, err)
-		}
-	}()
-	conn, err := Dial(task.Address)
-	if err != nil {
-		return rpcError(ctx, codes.Unavailable, err)
-	}
-	defer conn.Close()
-	in, err := pb.NewWorkerClient(conn).Execute(ctx, &pb.TaskRequest{
-		TaskId: task.ID, Partition: task.Partition, Plan: wire,
-	})
-	if err != nil {
-		return err
-	}
-	// Forward one chunk at a time. A slow client applies backpressure all the
-	// way to the worker, and worker errors remain visible after partial output.
-	for {
-		chunk, err := in.Recv()
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if err := out.Send(chunk); err != nil {
-			return err
-		}
-	}
+	defer run.cleanup()
+	return run.execute(ctx, out.Send)
 }
 
 func rpcError(ctx context.Context, code codes.Code, err error) error {

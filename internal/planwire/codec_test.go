@@ -1,6 +1,7 @@
 package planwire_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -10,6 +11,7 @@ import (
 	"queryfleet/internal/planwire"
 	pb "queryfleet/internal/rpcpb"
 	"queryfleet/internal/sqlast"
+	"queryfleet/internal/storage"
 )
 
 func sample(t *testing.T) *planner.PhysicalPlan {
@@ -26,6 +28,7 @@ func sample(t *testing.T) *planner.PhysicalPlan {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.First.Layout = storage.Layout{Rows: 50, FileGroups: []uint32{2, 3}}
 	p.Joins[0].BuildLeft = true
 	return p
 }
@@ -50,6 +53,9 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if !p.Output.Equal(got.Output) || p.Explain() != got.Explain() {
 		t.Fatalf("decoded plan differs:\n%s\nwant:\n%s", got.Explain(), p.Explain())
+	}
+	if got.First.Layout.Rows != p.First.Layout.Rows || !slices.Equal(got.First.Layout.FileGroups, p.First.Layout.FileGroups) {
+		t.Fatal("lost scan layout")
 	}
 	ratio := got.Targets[1].Expr
 	if got.OrderBy[0].Expr != ratio || ratio.Args[0].Args[1] != got.Aggregates[0] ||

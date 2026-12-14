@@ -15,6 +15,7 @@ import (
 
 	"queryfleet/internal/cluster"
 	pb "queryfleet/internal/rpcpb"
+	"queryfleet/internal/shuffle"
 )
 
 func main() {
@@ -29,6 +30,7 @@ func run(ctx context.Context) error {
 	listen := flag.String("listen", "127.0.0.1:50052", "worker gRPC address")
 	addr := flag.String("coordinator", "127.0.0.1:50051", "coordinator gRPC address")
 	root := flag.String("data", "data/tpch-sf1", "directory containing table directories")
+	scratch := flag.String("shuffle-dir", "", "parent directory for temporary shuffle files (defaults to OS temp)")
 	id := flag.String("id", "", "worker ID (defaults to hostname and port)")
 	flag.Parse()
 	if flag.NArg() != 0 {
@@ -56,8 +58,13 @@ func run(ctx context.Context) error {
 		}
 		*id = fmt.Sprintf("%s:%d", host, port)
 	}
+	store, err := shuffle.New(*scratch)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
 	server := grpc.NewServer()
-	pb.RegisterWorkerServer(server, &cluster.Worker{Tables: tables})
+	pb.RegisterWorkerServer(server, &cluster.Worker{Tables: tables, Shuffle: store})
 	log.Printf("worker %s listening on %s", *id, listener.Addr())
 	go cluster.Maintain(ctx, pb.NewCoordinatorClient(conn), *id, port, 2*time.Second)
 	return cluster.Serve(ctx, server, listener)

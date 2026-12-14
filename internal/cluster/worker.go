@@ -11,34 +11,50 @@ import (
 	"google.golang.org/grpc/status"
 
 	"queryfleet/internal/execution"
+	"queryfleet/internal/operator"
 	"queryfleet/internal/planwire"
 	pb "queryfleet/internal/rpcpb"
+	"queryfleet/internal/shuffle"
+	"queryfleet/internal/stages"
 	"queryfleet/internal/stream"
 )
 
 type Worker struct {
 	pb.UnimplementedWorkerServer
-	Tables execution.Tables
+	Tables  execution.Tables
+	Shuffle *shuffle.Store
 }
 
 func (w *Worker) Execute(req *pb.TaskRequest, out grpc.ServerStreamingServer[pb.ResultChunk]) error {
-	if req.TaskId == "" || req.Partition != 0 {
-		return status.Error(codes.InvalidArgument, "expected a task ID and partition zero")
+	if req.TaskId == "" || req.QueryId == "" || req.Stage == nil {
+		return status.Error(codes.InvalidArgument, "expected a task, query and stage")
 	}
 	plan, err := planwire.Decode(req.Plan)
 	if err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
 	ctx := out.Context()
-	op, err := w.Tables.Execute(ctx, plan)
+	report := &pb.TaskReport{}
+	fetch := func(upstream *pb.Input) (operator.Operator, error) {
+		return openInput(ctx, req, upstream, report)
+	}
+	stage := req.Stage
+	op, err := stages.Open(ctx, w.Tables, plan, stage, req.Partition, fetch)
 	if err != nil {
 		return rpcError(ctx, codes.FailedPrecondition, err)
 	}
-	err = stream.Write(ctx, op, func(data []byte) error { return out.Send(&pb.ResultChunk{Data: data}) })
+	if stage.Exchange == pb.Exchange_RETURN {
+		err = stream.Write(ctx, op, func(data []byte) error { return out.Send(&pb.ResultChunk{Data: data}) })
+	} else if w.Shuffle == nil {
+		err = status.Error(codes.FailedPrecondition, "worker has no shuffle storage")
+	} else {
+		id := shuffle.Output{Query: req.QueryId, Stage: stage.Id, Partition: req.Partition}
+		report.ShuffleBytes, err = w.Shuffle.Write(ctx, id, op, stage.HashKeys, stage.Buckets)
+	}
 	if err = errors.Join(err, op.Close()); err != nil {
 		return rpcError(ctx, codes.Internal, err)
 	}
-	return nil
+	return out.Send(&pb.ResultChunk{Report: report})
 }
 
 // Maintain renews membership independently of long-running tasks. If a lease

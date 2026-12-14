@@ -20,7 +20,7 @@ func validate(p *pb.PhysicalPlan, fields int) error {
 	}
 	cols := make(map[string]map[string]bool)
 	addScan := func(s *pb.Scan) bool {
-		if s.GetTable() == "" || len(s.Columns) == 0 || s.Filter > n {
+		if s.GetTable() == "" || s.Rows < 0 || len(s.Columns) == 0 || s.Filter > n {
 			return false
 		}
 		name := binding(s)

@@ -17,7 +17,7 @@ func register(t *testing.T, s *Scheduler, id string) {
 
 func acquire(t *testing.T, s *Scheduler) Task {
 	t.Helper()
-	task, err := s.Acquire(t.Context())
+	task, err := s.Acquire(t.Context(), Spec{})
 	if err != nil || task.State != "running" || task.Partition != 0 || task.ID == "" {
 		t.Fatalf("acquire: %+v, %v", task, err)
 	}
@@ -29,7 +29,7 @@ func TestWorkerRotationAndTaskHistory(t *testing.T) {
 	if s.Heartbeat("a") {
 		t.Fatal("unknown heartbeat accepted")
 	}
-	if _, err := s.Acquire(t.Context()); !errors.Is(err, ErrNoWorkers) {
+	if _, err := s.Acquire(t.Context(), Spec{}); !errors.Is(err, ErrNoWorkers) {
 		t.Fatal(err)
 	}
 	register(t, s, "a")
@@ -46,7 +46,7 @@ func TestWorkerRotationAndTaskHistory(t *testing.T) {
 		if task.WorkerID != want || task.Address != want+":7000" {
 			t.Fatalf("worker rotation: %v", task)
 		}
-		s.Finish(task.ID, nil)
+		s.Finish(task, nil)
 	}
 	workers, tasks := s.Snapshot()
 	if len(workers) != 2 || len(tasks) != historyLimit || tasks[0].ID != "3" || tasks[0].State != "succeeded" {
@@ -71,7 +71,7 @@ func TestWaiterCancellationAndFIFO(t *testing.T) {
 		}
 		queue := func(ctx context.Context) <-chan result {
 			ch := make(chan result, 1)
-			go func() { task, err := s.Acquire(ctx); ch <- result{task, err} }()
+			go func() { task, err := s.Acquire(ctx, Spec{}); ch <- result{task, err} }()
 			synctest.Wait()
 			return ch
 		}
@@ -86,12 +86,12 @@ func TestWaiterCancellationAndFIFO(t *testing.T) {
 		if r := <-canceled; !errors.Is(r.err, context.Canceled) || r.task.State != "canceled" {
 			t.Fatal(r)
 		}
-		s.Finish(first.ID, errors.New("rpc failed"))
+		s.Finish(first, errors.New("rpc failed"))
 		r := <-next
 		if r.err != nil || r.task.ID != tasks[2].ID {
 			t.Fatal(r)
 		}
-		s.Finish(first.ID, nil)
+		s.Finish(first, nil)
 		synctest.Wait()
 		workers, tasks := s.Snapshot()
 		if !workers[0].Busy || tasks[1].State != "failed" || tasks[1].Error != "rpc failed" || tasks[3].State != "queued" {
@@ -102,8 +102,8 @@ func TestWaiterCancellationAndFIFO(t *testing.T) {
 		if end.err != nil || end.task.WorkerID != "b" {
 			t.Fatal(end)
 		}
-		s.Finish(r.task.ID, context.DeadlineExceeded)
-		s.Finish(end.task.ID, nil)
+		s.Finish(r.task, context.DeadlineExceeded)
+		s.Finish(end.task, nil)
 		_, tasks = s.Snapshot()
 		if tasks[2].State != "canceled" || tasks[3].State != "succeeded" {
 			t.Fatal(tasks)
@@ -126,7 +126,7 @@ func TestLeaseExpiryAndReregistration(t *testing.T) {
 			t.Fatal(w)
 		}
 		// Time advances automatically while Acquire is blocked in synctest.
-		if _, err := s.Acquire(t.Context()); !errors.Is(err, ErrNoWorkers) {
+		if _, err := s.Acquire(t.Context(), Spec{}); !errors.Is(err, ErrNoWorkers) {
 			t.Fatal(err)
 		}
 		if s.Heartbeat("a") {
@@ -140,8 +140,8 @@ func TestLeaseExpiryAndReregistration(t *testing.T) {
 		if len(w) != 1 || !w[0].Busy {
 			t.Fatal("lost reservation", w)
 		}
-		s.Finish(first.ID, nil)
-		s.Finish(acquire(t, s).ID, nil)
+		s.Finish(first, nil)
+		s.Finish(acquire(t, s), nil)
 		time.Sleep(10 * time.Second)
 		if workers, _ := s.Snapshot(); len(workers) > 0 {
 			t.Fatal(workers)

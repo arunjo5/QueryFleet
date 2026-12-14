@@ -23,16 +23,18 @@ type Aggregate struct {
 }
 
 type boundAggregate struct {
-	name string
-	arg  *expression.Program
+	name        string
+	arg         *expression.Program
+	countColumn int
 }
 
 type hashAggregate struct {
-	input  Operator
-	schema *arrow.Schema
-	groups []int
-	calls  []boundAggregate
-	chunks []*aggregateChunk
+	input          Operator
+	schema         *arrow.Schema
+	groups         []int
+	calls          []boundAggregate
+	chunks         []*aggregateChunk
+	partial, final bool
 }
 
 // Store first-seen group keys directly in the output builders. A numeric
@@ -46,6 +48,14 @@ type aggregateChunk struct {
 }
 
 func NewHashAggregate(input Operator, groups []string, calls []Aggregate) (Operator, error) {
+	a, err := bindAggregate(input, groups, calls)
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func bindAggregate(input Operator, groups []string, calls []Aggregate) (*hashAggregate, error) {
 	if input == nil || len(groups)+len(calls) == 0 {
 		return nil, errors.New("aggregate requires input and a group or aggregate")
 	}
@@ -109,6 +119,10 @@ func (a *hashAggregate) Next(ctx context.Context) (arrow.RecordBatch, error) {
 	for i := range chunk.rows {
 		for j, call := range a.calls {
 			s := &chunk.states[i*len(a.calls)+j]
+			if a.partial && call.name == "avg" {
+				chunk.out.Field(call.countColumn).(*array.Int64Builder).Append(s.count)
+				call.name = "sum"
+			}
 			if err := s.emit(call, chunk.out.Field(len(a.groups)+j)); err != nil {
 				return nil, errors.Join(err, a.Close())
 			}
@@ -185,10 +199,19 @@ func (a *hashAggregate) consume(ctx context.Context, b arrow.RecordBatch, seen m
 			values = col
 			defer col.Release()
 		}
+		var counts arrow.Array
+		if a.final {
+			switch fn.name {
+			case "avg":
+				counts = b.Column(fn.countColumn)
+			case "count":
+				counts = values
+			}
+		}
 		for i, id := range ids {
 			chunk := a.chunks[id/aggregateBatchSize]
 			s := &chunk.states[(id%aggregateBatchSize)*len(a.calls)+j]
-			if err := s.add(fn.name, values, i); err != nil {
+			if err := s.add(fn.name, values, counts, i); err != nil {
 				return err
 			}
 		}

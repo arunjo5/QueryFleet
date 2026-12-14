@@ -26,6 +26,10 @@ func Query(ctx context.Context, c pb.CoordinatorClient, sql string) (operator.Op
 		cancel()
 		return nil, err
 	}
+	return readIPC(ctx, in, cancel)
+}
+
+func readIPC(ctx context.Context, in grpc.ServerStreamingClient[pb.ResultChunk], cancel context.CancelFunc) (operator.Operator, error) {
 	return stream.Read(ctx, func() ([]byte, error) {
 		chunk, err := in.Recv()
 		if err != nil {

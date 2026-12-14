@@ -54,11 +54,18 @@ type accumulator struct {
 	index    int
 }
 
-func (s *accumulator) add(name string, values arrow.Array, i int) error {
+func (s *accumulator) add(name string, values, counts arrow.Array, i int) error {
+	if counts != nil {
+		if err := s.mergeCount(counts, i); err != nil {
+			return err
+		}
+	}
 	if values != nil && (values.DataType().ID() == arrow.NULL || values.IsNull(i)) {
 		return nil
 	}
-	s.count++
+	if counts == nil {
+		s.count++
+	}
 	switch name {
 	case "count":
 		return nil

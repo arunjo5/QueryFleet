@@ -14,6 +14,7 @@ import (
 
 // Options describes a table scan. Column names are case-sensitive.
 type Options struct {
+	Partition *Partition
 	Columns   []string         // Output order. Nil means all columns.
 	Filter    *Range           // Optional inclusive range, applied before projection.
 	Prune     *Range           // Footer-only hint when a downstream operator applies the full predicate.
@@ -66,6 +67,11 @@ func Open(ctx context.Context, dir string, opts Options) (*Scan, error) {
 		return nil, err
 	}
 	src := &parquetSource{paths: paths, mem: opts.Allocator, batchSize: opts.BatchSize}
+	if opts.Partition != nil {
+		if err := src.split(*opts.Partition); err != nil {
+			return nil, err
+		}
+	}
 	bounds := opts.Filter
 	if opts.Prune != nil {
 		if bounds != nil {

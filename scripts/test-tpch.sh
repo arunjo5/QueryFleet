@@ -27,8 +27,9 @@ if [ "${1:-}" = --cluster ]; then
     }
     trap cleanup EXIT
     trap 'exit 1' INT TERM
-    compose up --build -d --scale worker=1
-    compose exec -T coordinator coordinator -status -wait-workers 1 -timeout 45s
+    export QUERYFLEET_WORKERS="${QUERYFLEET_WORKERS:-4}"
+    compose up --build -d --scale worker="$QUERYFLEET_WORKERS"
+    compose exec -T coordinator coordinator -status -wait-workers "$QUERYFLEET_WORKERS" -timeout 45s
     QUERYFLEET_ADDR=$(compose port coordinator 50051)
     : "${QUERYFLEET_ADDR:?missing coordinator port}"
     export QUERYFLEET_ADDR

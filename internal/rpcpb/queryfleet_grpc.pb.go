@@ -240,6 +240,8 @@ var Coordinator_ServiceDesc = grpc.ServiceDesc{
 
 const (
 	Worker_Execute_FullMethodName = "/queryfleet.v1.Worker/Execute"
+	Worker_Fetch_FullMethodName   = "/queryfleet.v1.Worker/Fetch"
+	Worker_Drop_FullMethodName    = "/queryfleet.v1.Worker/Drop"
 )
 
 // WorkerClient is the client API for Worker service.
@@ -247,6 +249,8 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type WorkerClient interface {
 	Execute(ctx context.Context, in *TaskRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ResultChunk], error)
+	Fetch(ctx context.Context, in *Block, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ResultChunk], error)
+	Drop(ctx context.Context, in *QueryID, opts ...grpc.CallOption) (*Ack, error)
 }
 
 type workerClient struct {
@@ -276,11 +280,42 @@ func (c *workerClient) Execute(ctx context.Context, in *TaskRequest, opts ...grp
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Worker_ExecuteClient = grpc.ServerStreamingClient[ResultChunk]
 
+func (c *workerClient) Fetch(ctx context.Context, in *Block, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ResultChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Worker_ServiceDesc.Streams[1], Worker_Fetch_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[Block, ResultChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Worker_FetchClient = grpc.ServerStreamingClient[ResultChunk]
+
+func (c *workerClient) Drop(ctx context.Context, in *QueryID, opts ...grpc.CallOption) (*Ack, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Ack)
+	err := c.cc.Invoke(ctx, Worker_Drop_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WorkerServer is the server API for Worker service.
 // All implementations must embed UnimplementedWorkerServer
 // for forward compatibility.
 type WorkerServer interface {
 	Execute(*TaskRequest, grpc.ServerStreamingServer[ResultChunk]) error
+	Fetch(*Block, grpc.ServerStreamingServer[ResultChunk]) error
+	Drop(context.Context, *QueryID) (*Ack, error)
 	mustEmbedUnimplementedWorkerServer()
 }
 
@@ -293,6 +328,12 @@ type UnimplementedWorkerServer struct{}
 
 func (UnimplementedWorkerServer) Execute(*TaskRequest, grpc.ServerStreamingServer[ResultChunk]) error {
 	return status.Error(codes.Unimplemented, "method Execute not implemented")
+}
+func (UnimplementedWorkerServer) Fetch(*Block, grpc.ServerStreamingServer[ResultChunk]) error {
+	return status.Error(codes.Unimplemented, "method Fetch not implemented")
+}
+func (UnimplementedWorkerServer) Drop(context.Context, *QueryID) (*Ack, error) {
+	return nil, status.Error(codes.Unimplemented, "method Drop not implemented")
 }
 func (UnimplementedWorkerServer) mustEmbedUnimplementedWorkerServer() {}
 func (UnimplementedWorkerServer) testEmbeddedByValue()                {}
@@ -326,17 +367,56 @@ func _Worker_Execute_Handler(srv interface{}, stream grpc.ServerStream) error {
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Worker_ExecuteServer = grpc.ServerStreamingServer[ResultChunk]
 
+func _Worker_Fetch_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(Block)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(WorkerServer).Fetch(m, &grpc.GenericServerStream[Block, ResultChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Worker_FetchServer = grpc.ServerStreamingServer[ResultChunk]
+
+func _Worker_Drop_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryID)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WorkerServer).Drop(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Worker_Drop_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WorkerServer).Drop(ctx, req.(*QueryID))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Worker_ServiceDesc is the grpc.ServiceDesc for Worker service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var Worker_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "queryfleet.v1.Worker",
 	HandlerType: (*WorkerServer)(nil),
-	Methods:     []grpc.MethodDesc{},
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Drop",
+			Handler:    _Worker_Drop_Handler,
+		},
+	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Execute",
 			Handler:       _Worker_Execute_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "Fetch",
+			Handler:       _Worker_Fetch_Handler,
 			ServerStreams: true,
 		},
 	},

@@ -23,6 +23,7 @@ type PhysicalPlan struct {
 }
 
 type Scan struct {
+	Layout  storage.Layout
 	Table   sqlast.Table
 	Columns []string
 	Range   *storage.Range
@@ -158,14 +159,16 @@ func conjuncts(e *sqlast.Expr) []*sqlast.Expr {
 	return append(conjuncts(e.Args[0]), conjuncts(e.Args[1])...)
 }
 
-// ChooseBuildSides uses row counts from Parquet footers as a memory heuristic.
+// SetLayouts uses row counts from Parquet footers as a memory heuristic.
 // For a key-to-foreign-key join the larger input approximates the size of
 // the result. Selectivity or duplicate keys can change that estimate, but
 // flipping build and probe never changes the output schema or multiplicity.
-func (p *PhysicalPlan) ChooseBuildSides(rows map[string]int64) {
-	left := rows[p.First.Table.Name]
+func (p *PhysicalPlan) SetLayouts(layouts map[string]storage.Layout) {
+	p.First.Layout = layouts[p.First.Table.Name]
+	left := p.First.Layout.Rows
 	for i, j := range p.Joins {
-		right := rows[j.Right.Table.Name]
+		p.Joins[i].Right.Layout = layouts[j.Right.Table.Name]
+		right := p.Joins[i].Right.Layout.Rows
 		p.Joins[i].BuildLeft = left < right
 		left = max(left, right)
 	}

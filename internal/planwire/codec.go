@@ -44,7 +44,8 @@ func Encode(p *planner.PhysicalPlan) (*pb.PhysicalPlan, error) {
 		return ids[e]
 	}
 	scan := func(s planner.Scan) *pb.Scan {
-		w := &pb.Scan{Table: s.Table.Name, Alias: s.Table.Alias, Columns: slices.Clone(s.Columns), Filter: id(s.Filter)}
+		w := &pb.Scan{Table: s.Table.Name, Alias: s.Table.Alias, Columns: slices.Clone(s.Columns), Filter: id(s.Filter),
+			FileGroups: slices.Clone(s.Layout.FileGroups), Rows: s.Layout.Rows}
 		if r := s.Range; r != nil {
 			w.Prune = &pb.Range{Column: r.Column, Min: r.Min, Max: r.Max}
 		}
@@ -97,7 +98,8 @@ func Decode(w *pb.PhysicalPlan) (*planner.PhysicalPlan, error) {
 		nodes[i+1] = n
 	}
 	scan := func(s *pb.Scan) planner.Scan {
-		out := planner.Scan{Table: sqlast.Table{Name: s.Table, Alias: s.Alias}, Columns: slices.Clone(s.Columns), Filter: nodes[s.Filter]}
+		out := planner.Scan{Table: sqlast.Table{Name: s.Table, Alias: s.Alias}, Columns: slices.Clone(s.Columns), Filter: nodes[s.Filter],
+			Layout: storage.Layout{FileGroups: slices.Clone(s.FileGroups), Rows: s.Rows}}
 		if r := s.Prune; r != nil {
 			out.Range = &storage.Range{Column: r.Column, Min: r.Min, Max: r.Max}
 		}

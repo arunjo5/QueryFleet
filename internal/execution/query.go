@@ -33,19 +33,19 @@ func (tables Tables) Plan(ctx context.Context, sql string) (*planner.PhysicalPla
 		return nil, err
 	}
 	catalog := make(planner.Catalog)
-	rows := make(map[string]int64)
+	layouts := make(map[string]storage.Layout)
 	for _, t := range q.From {
 		path, ok := tables[t.Name]
 		if !ok {
 			return nil, fmt.Errorf("unknown table %q", t.Name)
 		}
 		if catalog[t.Name] == nil {
-			schema, count, err := storage.Inspect(ctx, path)
+			schema, layout, err := storage.InspectLayout(ctx, path)
 			if err != nil {
 				return nil, fmt.Errorf("inspect %q: %w", t.Name, err)
 			}
 			catalog[t.Name] = schema
-			rows[t.Name] = count
+			layouts[t.Name] = layout
 		}
 	}
 	logical, err := planner.Bind(q, catalog)
@@ -56,7 +56,7 @@ func (tables Tables) Plan(ctx context.Context, sql string) (*planner.PhysicalPla
 	if err != nil {
 		return nil, err
 	}
-	plan.ChooseBuildSides(rows)
+	plan.SetLayouts(layouts)
 	return plan, nil
 }
 
@@ -75,36 +75,47 @@ func (tables Tables) Execute(ctx context.Context, plan *planner.PhysicalPlan) (o
 	if plan == nil || plan.Output == nil {
 		return nil, errors.New("missing physical plan or output schema")
 	}
-	input, err := tables.scan(ctx, plan.First)
+	input, err := tables.Scan(ctx, plan.First, nil)
 	if err != nil {
 		return nil, err
 	}
 	for _, join := range plan.Joins {
-		right, err := tables.scan(ctx, join.Right)
+		right, err := tables.Scan(ctx, join.Right, nil)
 		if err != nil {
 			return nil, errors.Join(err, input.Close())
 		}
-		var lk, rk []string
-		for _, key := range join.Keys {
-			lk = append(lk, columnName(key.Left))
-			rk = append(rk, columnName(key.Right))
-		}
-		next, err := operator.NewHashJoin(input, right, lk, rk, join.BuildLeft)
+		input, err = Join(input, right, join)
 		if err != nil {
-			return nil, errors.Join(err, input.Close(), right.Close())
+			return nil, err
 		}
-		input = next
 	}
-	return finish(input, plan)
+	input, err = Reduce(input, plan, Complete)
+	if err != nil {
+		return nil, err
+	}
+	return Output(input, plan)
 }
 
-func (tables Tables) scan(ctx context.Context, s planner.Scan) (operator.Operator, error) {
+func Join(left, right operator.Operator, join planner.HashJoin) (operator.Operator, error) {
+	var lk, rk []string
+	for _, key := range join.Keys {
+		lk = append(lk, ColumnName(key.Left))
+		rk = append(rk, ColumnName(key.Right))
+	}
+	next, err := operator.NewHashJoin(left, right, lk, rk, join.BuildLeft)
+	if err != nil {
+		return nil, errors.Join(err, left.Close(), right.Close())
+	}
+	return next, nil
+}
+
+func (tables Tables) Scan(ctx context.Context, s planner.Scan, part *storage.Partition) (operator.Operator, error) {
 	dir, ok := tables[s.Table.Name]
 	if !ok {
 		return nil, fmt.Errorf("unknown table %q", s.Table.Name)
 	}
 	scan, err := storage.Open(ctx, dir, storage.Options{
-		Columns: s.Columns, Prune: s.Range, Allocator: compute.GetAllocator(ctx),
+		Columns: s.Columns, Prune: s.Range, Partition: part, Allocator: compute.GetAllocator(ctx),
 	})
 	if err != nil {
 		return nil, err
@@ -122,7 +133,7 @@ func (tables Tables) scan(ctx context.Context, s planner.Scan) (operator.Operato
 	targets := make([]sqlast.Target, len(fields))
 	for i, f := range fields {
 		col := &sqlast.Expr{Op: "column", Table: s.Table.Binding(), Text: f.Name}
-		fields[i].Name = columnName(col)
+		fields[i].Name = ColumnName(col)
 		targets[i] = sqlast.Target{Expr: col}
 	}
 	out, err := operator.NewCompute(input, targets, arrow.NewSchema(fields, nil))

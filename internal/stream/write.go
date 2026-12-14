@@ -80,3 +80,11 @@ func (s *sender) Write(p []byte) (int, error) {
 	}
 	return n, s.err
 }
+
+// Copy relays an existing IPC file without rebuilding Arrow batches.
+func Copy(ctx context.Context, r io.Reader, send func([]byte) error) error {
+	sink := &sender{ctx: ctx, send: send}
+	// Hide file.WriteTo so CopyBuffer uses the RPC chunk size.
+	_, err := io.CopyBuffer(sink, struct{ io.Reader }{r}, make([]byte, maxChunk))
+	return err
+}

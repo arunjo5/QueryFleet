@@ -80,7 +80,7 @@ func TestTPCHSF1(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkResults(t, op, want)
-			checkDispatch(t, before, status(t, client))
+			checkDispatch(t, name, before, status(t, client))
 		})
 	}
 }
@@ -94,25 +94,69 @@ func status(t *testing.T, c pb.CoordinatorClient) *pb.ClusterStatus {
 	return s
 }
 
-func checkDispatch(t *testing.T, before, after *pb.ClusterStatus) {
+func checkDispatch(t *testing.T, name string, before, after *pb.ClusterStatus) {
 	t.Helper()
-	// History is bounded. A new success may evict an old one.
+	width := len(before.Workers)
+	if expected := os.Getenv("QUERYFLEET_WORKERS"); expected != "" && expected != strconv.Itoa(width) {
+		t.Fatalf("got %d workers, expected %s", width, expected)
+	}
 	previous := map[string]bool{}
 	for _, task := range before.Tasks {
 		previous[task.Id] = true
 	}
+	workers := map[string]bool{}
+	partitions := map[uint32]map[uint32]bool{}
+	sizes := map[uint32]int{}
+	exchanges := map[pb.Exchange]int{}
+	var queryID string
+	var remoteRows int64
 	for _, task := range after.Tasks {
-		if previous[task.Id] || task.State != "succeeded" || task.Id == "" || task.WorkerId == "" {
+		if previous[task.Id] {
 			continue
 		}
-		for _, worker := range after.Workers {
-			if worker.Id == task.WorkerId {
-				t.Logf("task %s succeeded on worker %s", task.Id, worker.Id)
-				return
+		if queryID == "" {
+			queryID = task.QueryId
+		}
+		if task.QueryId == "" || task.QueryId != queryID || task.StageId == 0 || task.State != "succeeded" || task.WorkerId == "" || task.Report == nil {
+			t.Fatalf("invalid task in isolated query: %v", task)
+		}
+		stage := partitions[task.StageId]
+		if stage == nil {
+			stage = map[uint32]bool{}
+			partitions[task.StageId] = stage
+			sizes[task.StageId] = width
+			if task.Exchange == pb.Exchange_BROADCAST || task.Exchange == pb.Exchange_RETURN {
+				sizes[task.StageId] = 1
+			}
+		}
+		if stage[task.Partition] || int(task.Partition) >= sizes[task.StageId] {
+			t.Fatalf("invalid partition: %v", task)
+		}
+		stage[task.Partition] = true
+		workers[task.WorkerId] = true
+		exchanges[task.Exchange]++
+		remoteRows += task.Report.RemoteRows
+		if task.Exchange != pb.Exchange_RETURN && task.Report.ShuffleBytes <= 0 {
+			t.Fatalf("missing shuffle output: %v", task)
+		}
+	}
+	if len(workers) != width || len(after.Workers) != width || exchanges[pb.Exchange_RETURN] != 1 {
+		t.Fatalf("expected %d workers and one result: workers=%v exchanges=%v", width, workers, exchanges)
+	}
+	if width > 1 {
+		if remoteRows == 0 || exchanges[pb.Exchange_GATHER] != width || name != "q6" && exchanges[pb.Exchange_HASH] < width {
+			t.Fatalf("missing distributed work: %v, remote rows=%d", exchanges, remoteRows)
+		}
+		if (name == "q5" || name == "q10") && exchanges[pb.Exchange_BROADCAST] == 0 {
+			t.Fatal("missing dimension broadcast")
+		}
+		for id, parts := range partitions {
+			if len(parts) != sizes[id] {
+				t.Fatalf("incomplete stage %d: %v", id, parts)
 			}
 		}
 	}
-	t.Fatalf("no new successful task on a live worker: %v", after)
+	t.Logf("workers=%d, stages=%d, rows from peers=%d", len(workers), len(partitions), remoteRows)
 }
 
 func checkResults(t *testing.T, op operator.Operator, want answer) {

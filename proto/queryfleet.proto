@@ -12,6 +12,8 @@ service Coordinator {
 
 service Worker {
   rpc Execute(TaskRequest) returns (stream ResultChunk);
+  rpc Fetch(Block) returns (stream ResultChunk);
+  rpc Drop(QueryID) returns (Ack);
 }
 
 message Empty {}
@@ -35,18 +37,78 @@ message TaskInfo {
   uint32 partition = 3;
   string state = 4;
   string error = 5;
+  string query_id = 6;
+  uint32 stage_id = 7;
+  Exchange exchange = 8;
+  TaskReport report = 9;
 }
 message ClusterStatus {
   repeated WorkerInfo workers = 1;
   repeated TaskInfo tasks = 2;
 }
 message QueryRequest { string sql = 1; }
-// Concatenate chunks in order to read a single Arrow IPC stream.
-message ResultChunk { bytes data = 1; }
+message QueryID { string id = 1; }
+message TaskReport {
+  int64 shuffle_bytes = 1;
+  int64 remote_rows = 2;
+}
+// Only Execute sends a terminal report. Query and Fetch carry IPC bytes.
+message ResultChunk {
+  bytes data = 1;
+  TaskReport report = 2;
+}
 message TaskRequest {
   string task_id = 1;
   uint32 partition = 2;
   PhysicalPlan plan = 3;
+  string query_id = 4;
+  Stage stage = 5;
+  repeated Location inputs = 6;
+}
+message Block {
+  string query_id = 1;
+  uint32 stage_id = 2;
+  uint32 partition = 3;
+  uint32 bucket = 4;
+}
+message Location {
+  string address = 1;
+  Block block = 2;
+  bool remote = 3;
+}
+enum Exchange {
+  RETURN = 0;
+  HASH = 1;
+  BROADCAST = 2;
+  GATHER = 3;
+}
+message Stage {
+  enum Phase {
+    ROWS = 0;
+    PARTIAL = 1;
+    FINAL = 2;
+    OUTPUT = 3;
+    SINGLE = 4;
+  }
+  uint32 id = 1;
+  uint32 partitions = 2;
+  Input source = 3;
+  repeated JoinStep joins = 4;
+  Phase phase = 5;
+  Exchange exchange = 6;
+  repeated string hash_keys = 7;
+  uint32 buckets = 8;
+}
+// A nonzero upstream selects an earlier stage. Otherwise scan zero is
+// the first table, and scan i+1 is the right table of join i.
+message Input {
+  uint32 scan = 1;
+  uint32 upstream = 2;
+  uint32 producers = 3;
+}
+message JoinStep {
+  uint32 index = 1;
+  Input right = 2;
 }
 
 // A worker receives bound operators and table names. It never needs SQL or
@@ -76,6 +138,8 @@ message Scan {
   repeated string columns = 3;
   Range prune = 4;
   uint32 filter = 5;
+  repeated uint32 file_groups = 6;
+  int64 rows = 7;
 }
 message Range {
   string column = 1;

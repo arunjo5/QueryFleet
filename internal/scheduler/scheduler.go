@@ -1,4 +1,4 @@
-// Package scheduler assigns whole-query partitions to registered workers.
+// Package scheduler assigns stage partitions to registered workers.
 package scheduler
 
 import (
@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	pb "queryfleet/internal/rpcpb"
 )
 
 var ErrNoWorkers = errors.New("no live workers")
@@ -20,10 +22,17 @@ type Worker struct {
 	LastSeen    time.Time
 }
 
+type Spec struct {
+	QueryID            string
+	StageID, Partition uint32
+	Exchange           pb.Exchange
+}
+
 type Task struct {
-	ID, WorkerID, Address string
-	Partition             uint32 // The single local pipeline covers partition zero.
-	State, Error          string
+	Spec
+	ID, WorkerID, Address    string
+	ShuffleBytes, RemoteRows int64
+	State, Error             string
 }
 
 const historyLimit = 128
@@ -112,11 +121,11 @@ func (s *Scheduler) Heartbeat(id string) bool {
 
 // Acquire waits for a slot only while the cluster has live workers. The
 // caller must Finish a successful acquisition even if the RPC fails.
-func (s *Scheduler) Acquire(ctx context.Context) (Task, error) {
+func (s *Scheduler) Acquire(ctx context.Context, spec Spec) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.serial++
-	t := &Task{ID: strconv.FormatUint(s.serial, 10), State: "queued"}
+	t := &Task{Spec: spec, ID: strconv.FormatUint(s.serial, 10), State: "queued"}
 	s.active = append(s.active, t)
 	for {
 		wait := s.expire(time.Now())
@@ -166,11 +175,12 @@ func (s *Scheduler) assign(t *Task) bool {
 	return false
 }
 
-func (s *Scheduler) Finish(taskID string, err error) {
+func (s *Scheduler) Finish(task Task, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.active {
-		if t.ID == taskID && t.State == "running" {
+		if t.ID == task.ID && t.State == "running" {
+			t.ShuffleBytes, t.RemoteRows = task.ShuffleBytes, task.RemoteRows
 			for i, w := range s.workers {
 				if w.ID == t.WorkerID {
 					s.workers[i].Busy = false

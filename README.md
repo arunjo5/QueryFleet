@@ -1,8 +1,8 @@
 # QueryFleet
 
-QueryFleet is a SQL engine written in Go for analytical queries over Parquet. A coordinator plans each query and assigns it to one worker. Workers execute the plan on Apache Arrow record batches and stream the results back over gRPC. Multiple workers can run independent queries concurrently.
+QueryFleet is a distributed SQL engine written in Go for analytical queries over Parquet. A coordinator splits each query into tasks. Workers scan different row groups, exchange intermediate results over gRPC and run joins and aggregations on Apache Arrow record batches.
 
-Local and remote execution match DuckDB on TPC-H Q1, Q3, Q5, Q6, Q10, Q12 and Q14 at scale factor 1.
+Both the local engine and a four-worker cluster match DuckDB on TPC-H Q1, Q3, Q5, Q6, Q10, Q12 and Q14 at scale factor 1.
 
 ## Run a cluster
 
@@ -12,12 +12,14 @@ With Docker Compose v2 and a running Docker engine, use these commands from the 
 ./scripts/test-tpch.sh
 docker compose up --build -d --scale worker=4
 docker compose exec -T coordinator coordinator -status -wait-workers 4 -timeout 45s
-docker compose exec -T coordinator coordinator -query - < queries/tpch/q6.sql
+docker compose exec -T coordinator coordinator -query - < queries/tpch/q5.sql
 docker compose exec -T coordinator coordinator -status
 docker compose down
 ```
 
 The first `coordinator` in each `exec` command names the container service. The second runs its binary in client mode. Queries print CSV, and status prints the live workers, active tasks and last 128 completed tasks as JSON.
+
+To follow Q5, group the task records by `queryId` and `stageId`. Each record lists the worker, partition and exchange type. `report.shuffleBytes` counts bytes written to local IPC files. `report.remoteRows` counts rows read from other workers, excluding reads from the same worker.
 
 To use existing Parquet data, skip the generation command and set `QUERYFLEET_DATA` to a directory containing one subdirectory per table. Compose mounts it read-only at `/data` in every container. The coordinator listens on host port `127.0.0.1:50051` by default. Set `QUERYFLEET_PORT` to change the port. Keep the cluster on a trusted network because its gRPC connections are unauthenticated and unencrypted.
 
@@ -30,7 +32,7 @@ bin/coordinator -status -wait-workers 1 -timeout 10s
 bin/coordinator -query 'SELECT n_name FROM nation ORDER BY n_name LIMIT 3'
 ```
 
-Both servers accept `-data` and `-listen`. Additional local workers need distinct ports, for example `bin/worker -listen 127.0.0.1:50053`. The client accepts `-addr` and the worker accepts `-coordinator` to select a coordinator address.
+Both servers accept `-data` and `-listen`. Additional local workers need distinct ports, for example `bin/worker -listen 127.0.0.1:50053`. Workers write shuffle files under the OS temporary directory by default. Use `-shuffle-dir` to choose a writable parent directory. The client accepts `-addr` and the worker accepts `-coordinator` to select a coordinator address.
 
 ## Verify the TPC-H results
 
@@ -40,7 +42,13 @@ Use Go 1.26 or later with cgo enabled and a C compiler such as Clang or GCC for 
 ./scripts/test-tpch.sh
 ```
 
-To check both execution paths, run `./scripts/test-tpch.sh --cluster`. It starts an isolated Compose project with one worker and a dynamically assigned host port, checks that each remote query completed on a worker, then tears the project down.
+Run the local and distributed comparisons together with Docker Compose.
+
+```sh
+./scripts/test-tpch.sh --cluster
+```
+
+The script starts an isolated four-worker cluster on a temporary port and tears it down afterward. For each query, the test checks that all four workers participated, shuffle files were written, and workers read rows from peers. It also checks the dimension table broadcasts in Q5 and Q10. Set `QUERYFLEET_WORKERS` to change the worker count. With one worker, QueryFleet executes the full plan directly.
 
 The first run downloads DuckDB 1.4.4 and its TPC-H extension into an isolated test environment under `data/`. The [generator](scripts/tpch.py) writes four Parquet files per table to `data/tpch-sf1/`. Later runs reuse those files, check all eight table counts and recompute the reference results from the same Parquet files. The local dataset, Python environment and `data/tpch-answers.json` are ignored by Git.
 
@@ -78,16 +86,22 @@ The [planning test](internal/planner/tpch_test.go) reads the [seven SQL fixtures
 ## Architecture
 
 ```text
-Client ── SQL ──────► Coordinator ── physical plan ──► Worker
-       ◄─ Arrow IPC ──────────────◄─ Arrow IPC ────────┘
-                           │                             │
-                    Parquet footers              Parquet batches
-                           └── shared table directories ─┘
+Client ── SQL ──────► Coordinator ── partition tasks ──► Workers
+       ◄─ Arrow IPC ───────────────◄─ Arrow IPC ───────────┘
+
+              Worker A                         Worker B
+            Parquet scan                     Parquet scan
+                 │                                │
+           local IPC files ◄── gRPC Fetch ──► local IPC files
 ```
 
-The [coordinator](internal/cluster/coordinator.go) reads table metadata, plans the SQL and asks the [scheduler](internal/scheduler/scheduler.go) for an idle worker. It rotates through workers and queues tasks in submission order when all are busy. Workers register at startup and send heartbeats every two seconds. After ten seconds of silence, the scheduler stops assigning work to that worker. A query with no live workers returns an error.
+1. The [coordinator](internal/cluster/coordinator.go) reads Parquet footers and builds a [physical plan](internal/planner/physical.go). The [stage planner](internal/stages/plan.go) splits it where rows must move between workers.
+2. The [scheduler](internal/scheduler/scheduler.go) assigns one task per partition and rotates through available workers. Each worker runs one task at a time and can serve shuffle requests while busy.
+3. Workers scan disjoint [row group ranges](internal/storage/partition.go). Large joins hash both sides on all equality keys. For a small dimension table, one worker scans the table and every join task fetches a copy.
+4. Workers [aggregate locally](internal/operator/partial.go) before shuffling partial results by group key. The next tasks merge matching groups. A global aggregate such as Q6 sends its partial sums straight to one worker.
+5. One worker gathers the output, applies any global sort and limit, and streams [Arrow IPC](internal/stream) through the coordinator. The command-line client converts the batches to CSV.
 
-Each query currently has one partition. The [worker](internal/cluster/worker.go) executes the [protobuf plan](proto/queryfleet.proto) and sends [Arrow IPC chunks](internal/stream) through the coordinator to the client. Splitting a query across workers, shuffling intermediate results and retrying failed tasks are still on the roadmap.
+Each [shuffle](internal/shuffle) producer writes local files. Consumers fetch them directly over gRPC after every producer in the upstream stage succeeds. The coordinator requests cleanup when the query ends. Workers send heartbeats every two seconds and stop receiving new work after ten seconds of silence. A worker or shuffle failure currently fails the query.
 
 ### How SQL reaches Parquet
 
@@ -110,7 +124,7 @@ Use [execution.Tables](internal/execution/query.go) to register a Parquet direct
 - [Hash joins](internal/operator/join.go) build an index on one input and stream matches from the other. [Hash aggregation](internal/operator/aggregate.go) supports GROUP BY, COUNT, SUM, MIN, MAX and AVG.
 - [Sorting](internal/operator/sort.go) supports multiple keys with ASC or DESC and puts nulls last. [LIMIT](internal/operator/limit.go) stops reading at the requested row count.
 
-The hash table, aggregate state and sort input must fit in the memory of the selected worker. Operators do not spill to disk.
+Each partition's hash tables and aggregate state must fit in worker memory. The final worker must be able to hold all rows needed for a global sort. Only exchange data is written to disk.
 
 For additional checks run `go vet ./...` and `go test -race ./...`. The [design notes](DESIGN.md) explain the tradeoffs behind the implementation.
 
@@ -133,6 +147,5 @@ Start with [the operator contract](internal/operator/operator.go) and [storage.O
 
 ## Roadmap
 
-- Split queries at shuffle boundaries and verify the seven TPC-H results across four workers.
 - Recover lost tasks and shuffle files, then test 100 randomized worker failures per query.
 - Benchmark at scale factor 10 on 1, 2, 4 and 8 workers and compare with Spark on the same hardware and files. Publish the raw measurements and reproduction script alongside the results.

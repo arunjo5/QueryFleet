@@ -9,6 +9,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 
 	"queryfleet/internal/planner"
+	"queryfleet/internal/storage"
 )
 
 func catalog() planner.Catalog {
@@ -120,7 +121,7 @@ func TestInvalidPlans(t *testing.T) {
 
 func TestChooseBuildSides(t *testing.T) {
 	p := mustPlan(t, "SELECT x.id FROM a AS x JOIN b ON x.id=b.bid JOIN c ON c.id=b.bid")
-	p.ChooseBuildSides(map[string]int64{"a": 5, "b": 100, "c": 10})
+	p.SetLayouts(map[string]storage.Layout{"a": {Rows: 5}, "b": {Rows: 100}, "c": {Rows: 10}})
 	if !p.Joins[0].BuildLeft || p.Joins[1].BuildLeft {
 		t.Fatalf("expected smaller input to supply each hash table:\n%s", p.Explain())
 	}
