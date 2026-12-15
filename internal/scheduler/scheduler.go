@@ -4,10 +4,8 @@ package scheduler
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -20,12 +18,13 @@ type Worker struct {
 	ID, Address string
 	Busy        bool
 	LastSeen    time.Time
+	lease       *lease
 }
 
 type Spec struct {
-	QueryID            string
-	StageID, Partition uint32
-	Exchange           pb.Exchange
+	QueryID                     string
+	StageID, Partition, Attempt uint32
+	Exchange                    pb.Exchange
 }
 
 type Task struct {
@@ -33,6 +32,7 @@ type Task struct {
 	ID, WorkerID, Address    string
 	ShuffleBytes, RemoteRows int64
 	State, Error             string
+	lease                    *lease
 }
 
 const historyLimit = 128
@@ -60,65 +60,6 @@ func (s *Scheduler) signal() {
 	s.changed = make(chan struct{})
 }
 
-// The last lease bounds the wait if no worker ever reports back.
-func (s *Scheduler) expire(now time.Time) time.Duration {
-	var last time.Duration
-	s.workers = slices.DeleteFunc(s.workers, func(w Worker) bool {
-		left := s.ttl - now.Sub(w.LastSeen)
-		last = max(last, left)
-		return left <= 0
-	})
-	return last
-}
-
-func (s *Scheduler) Register(id, address string) error {
-	if strings.TrimSpace(id) == "" || strings.TrimSpace(address) == "" {
-		return errors.New("worker ID and address required")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	s.expire(now)
-	for i, w := range s.workers {
-		if w.ID == id && w.Address == address {
-			s.workers[i].LastSeen = now
-			return nil
-		}
-		if w.ID == id || w.Address == address {
-			return fmt.Errorf("worker ID or address already registered by %q", w.ID)
-		}
-	}
-	// An expired heartbeat does not prove that an in-flight RPC stopped.
-	w := Worker{ID: id, Address: address, LastSeen: now}
-	for _, t := range s.active {
-		if t.State != "running" || (t.WorkerID != id && t.Address != address) {
-			continue
-		}
-		if t.WorkerID != id || t.Address != address {
-			return fmt.Errorf("worker ID or address still executing task %s", t.ID)
-		}
-		w.Busy = true
-	}
-	s.workers = append(s.workers, w)
-	s.signal()
-	return nil
-}
-
-// Heartbeat returns false when the worker must register again.
-func (s *Scheduler) Heartbeat(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	s.expire(now)
-	for i, w := range s.workers {
-		if w.ID == id {
-			s.workers[i].LastSeen = now
-			return true
-		}
-	}
-	return false
-}
-
 // Acquire waits for a slot only while the cluster has live workers. The
 // caller must Finish a successful acquisition even if the RPC fails.
 func (s *Scheduler) Acquire(ctx context.Context, spec Spec) (Task, error) {
@@ -128,7 +69,7 @@ func (s *Scheduler) Acquire(ctx context.Context, spec Spec) (Task, error) {
 	t := &Task{Spec: spec, ID: strconv.FormatUint(s.serial, 10), State: "queued"}
 	s.active = append(s.active, t)
 	for {
-		wait := s.expire(time.Now())
+		s.expire(time.Now())
 		err := ctx.Err()
 		if err == nil && len(s.workers) == 0 {
 			err = ErrNoWorkers
@@ -142,14 +83,11 @@ func (s *Scheduler) Acquire(ctx context.Context, spec Spec) (Task, error) {
 			return *t, nil
 		}
 		changed := s.changed
-		timer := time.NewTimer(wait)
 		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
 		case <-changed:
-		case <-timer.C:
 		}
-		timer.Stop()
 		s.mu.Lock()
 	}
 }
@@ -169,7 +107,7 @@ func (s *Scheduler) assign(t *Task) bool {
 		}
 		w.Busy = true
 		s.workers = append(slices.Delete(s.workers, i, i+1), w)
-		t.WorkerID, t.Address, t.State = w.ID, w.Address, "running"
+		t.WorkerID, t.Address, t.State, t.lease = w.ID, w.Address, "running", w.lease
 		return true
 	}
 	return false

@@ -2,7 +2,7 @@
 
 QueryFleet is a distributed SQL engine written in Go for analytical queries over Parquet. A coordinator splits each query into tasks. Workers scan different row groups, exchange intermediate results over gRPC and run joins and aggregations on Apache Arrow record batches.
 
-Both the local engine and a four-worker cluster match DuckDB on TPC-H Q1, Q3, Q5, Q6, Q10, Q12 and Q14 at scale factor 1.
+Both the local engine and a four-worker cluster match DuckDB on TPC-H Q1, Q3, Q5, Q6, Q10, Q12 and Q14 at scale factor 1. The [recovery test](tests/integration/recovery_test.go) checks the same results after killing one worker during each query.
 
 ## Run a cluster
 
@@ -19,7 +19,7 @@ docker compose down
 
 The first `coordinator` in each `exec` command names the container service. The second runs its binary in client mode. Queries print CSV, and status prints the live workers, active tasks and last 128 completed tasks as JSON.
 
-To follow Q5, group the task records by `queryId` and `stageId`. Each record lists the worker, partition and exchange type. `report.shuffleBytes` counts bytes written to local IPC files. `report.remoteRows` counts rows read from other workers, excluding reads from the same worker.
+To trace a partition, group the task records by `queryId`, `stageId` and `partition`. Each execution has its own `id` and an `attempt` number starting at 1. A retry keeps the same query, stage and partition. `report.shuffleBytes` counts bytes written to local IPC files. `report.remoteRows` counts rows read from other workers, excluding reads from the same worker.
 
 To use existing Parquet data, skip the generation command and set `QUERYFLEET_DATA` to a directory containing one subdirectory per table. Compose mounts it read-only at `/data` in every container. The coordinator listens on host port `127.0.0.1:50051` by default. Set `QUERYFLEET_PORT` to change the port. Keep the cluster on a trusted network because its gRPC connections are unauthenticated and unencrypted.
 
@@ -49,6 +49,14 @@ Run the local and distributed comparisons together with Docker Compose.
 ```
 
 The script starts an isolated four-worker cluster on a temporary port and tears it down afterward. For each query, the test checks that all four workers participated, shuffle files were written, and workers read rows from peers. It also checks the dimension table broadcasts in Q5 and Q10. Set `QUERYFLEET_WORKERS` to change the worker count. With one worker, QueryFleet executes the full plan directly.
+
+To exercise worker recovery without Docker, run the following command.
+
+```sh
+./scripts/test-tpch.sh --recovery
+```
+
+For each query, the test starts a gRPC coordinator and four local worker processes, submits the SQL once and kills a worker with a running task. It checks that a survivor retries the interrupted partition and the result matches DuckDB. For the five join queries, the victim also owns a completed shuffle partition. The test checks that a survivor rebuilds that partition and that unrelated partitions run only once.
 
 The first run downloads DuckDB 1.4.4 and its TPC-H extension into an isolated test environment under `data/`. The [generator](scripts/tpch.py) writes four Parquet files per table to `data/tpch-sf1/`. Later runs reuse those files, check all eight table counts and recompute the reference results from the same Parquet files. The local dataset, Python environment and `data/tpch-answers.json` are ignored by Git.
 
@@ -101,7 +109,13 @@ Client ── SQL ──────► Coordinator ── partition tasks ─�
 4. Workers [aggregate locally](internal/operator/partial.go) before shuffling partial results by group key. The next tasks merge matching groups. A global aggregate such as Q6 sends its partial sums straight to one worker.
 5. One worker gathers the output, applies any global sort and limit, and streams [Arrow IPC](internal/stream) through the coordinator. The command-line client converts the batches to CSV.
 
-Each [shuffle](internal/shuffle) producer writes local files. Consumers fetch them directly over gRPC after every producer in the upstream stage succeeds. The coordinator requests cleanup when the query ends. Workers send heartbeats every two seconds and stop receiving new work after ten seconds of silence. A worker or shuffle failure currently fails the query.
+Each [shuffle](internal/shuffle) producer writes local files. Consumers fetch them directly over gRPC after every producer in the upstream stage succeeds. The coordinator requests cleanup when the query ends. A hard kill can leave files in the dead worker's private scratch directory.
+
+### Worker recovery
+
+Workers send heartbeats every two seconds. A disconnect or ten seconds of silence interrupts affected tasks. The [coordinator](internal/cluster/recovery.go) keeps the original partition count, reassigns unfinished work and rebuilds missing shuffle files from their inputs as needed. If the result worker dies mid-stream, the coordinator verifies the bytes already sent before forwarding the remaining bytes from the retry.
+
+Recovery requires a live coordinator, at least one surviving worker and unchanged Parquet files. Each partition gets up to four attempts including its first execution. SQL errors and client cancellation end the query immediately.
 
 ### How SQL reaches Parquet
 
@@ -147,5 +161,5 @@ Start with [the operator contract](internal/operator/operator.go) and [storage.O
 
 ## Roadmap
 
-- Recover lost tasks and shuffle files, then test 100 randomized worker failures per query.
+- Run 100 trials per query with a randomly chosen worker and kill time.
 - Benchmark at scale factor 10 on 1, 2, 4 and 8 workers and compare with Spark on the same hardware and files. Publish the raw measurements and reproduction script alongside the results.

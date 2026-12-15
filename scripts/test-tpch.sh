@@ -2,8 +2,8 @@
 # Keep generation and the oracle outside the engine process.
 set -eu
 cd "$(dirname "$0")/.."
-if [ "$#" -gt 0 ] && [ "$*" != "--cluster" ]; then
-    echo "usage: $0 [--cluster]" >&2
+if [ "$#" -gt 0 ] && [ "$*" != "--cluster" ] && [ "$*" != "--recovery" ]; then
+    echo "usage: $0 [--cluster|--recovery]" >&2
     exit 2
 fi
 
@@ -17,7 +17,12 @@ if ! "$python" -c 'import duckdb; assert duckdb.__version__ == "1.4.4"' 2>/dev/n
 fi
 "$python" scripts/tpch.py
 
-if [ "${1:-}" = --cluster ]; then
+if [ "${1:-}" = --recovery ]; then
+    worker_dir=$(mktemp -d)
+    trap 'rm -rf "$worker_dir"' EXIT
+    export QUERYFLEET_RECOVERY_WORKER="$worker_dir/worker"
+    go build -o "$QUERYFLEET_RECOVERY_WORKER" ./cmd/worker
+elif [ "${1:-}" = --cluster ]; then
     export QUERYFLEET_DATA="$PWD/data/tpch-sf1" QUERYFLEET_PORT=0
     project="queryfleet-test-$$"
     compose() { docker compose -p "$project" "$@"; }

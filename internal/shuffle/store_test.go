@@ -48,7 +48,7 @@ func TestShuffleFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	id := Output{"q1", 1, 0}
+	id := Output{"q1", 1, 0, 1}
 	data := `[{"k":1,"s":"a","id":1},{"k":2,"s":"b","id":2},{"k":1,"s":"a","id":3},{"s":"b","id":4},{"s":"b","id":5}]`
 	var first []uint32
 	for _, n := range []uint32{8, 8, 1} {
@@ -117,7 +117,7 @@ func TestNoPartialPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	id := Output{"q", 1, 0}
+	id := Output{"q", 1, 0, 1}
 	fault := errors.New("failed after a batch")
 	_, err = store.Write(t.Context(), id, &input{`[{"k":1,"s":"b","id":2}]`, fault}, nil, 1)
 	if !errors.Is(err, fault) {
@@ -132,12 +132,52 @@ func TestNoPartialPublication(t *testing.T) {
 	if err := store.Drop("../"); err == nil {
 		t.Fatal("accepted traversal")
 	}
-	if _, err := store.Open(Output{"../", 1, 0}, 0); err == nil {
+	if _, err := store.Open(Output{"../", 1, 0, 1}, 0); err == nil {
 		t.Fatal("accepted traversal")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := store.Write(ctx, id, &input{end: io.EOF}, nil, 1); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestAttemptIsolation(t *testing.T) {
+	store, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	id := Output{Query: "q", Stage: 2, Partition: 3, Attempt: 1}
+	for _, data := range []string{`[{"k":1,"s":"old","id":1}]`, `[{"k":1,"s":"new","id":2}]`} {
+		if _, err := store.Write(t.Context(), id, &input{data, io.EOF}, nil, 1); err != nil {
+			t.Fatal(err)
+		}
+		id.Attempt++
+	}
+	for _, attempt := range []uint32{2, 1} {
+		id.Attempt = attempt
+		f, err := store.Open(id, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := ipc.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.Next() || r.RecordBatch().Column(2).(*array.Int64).Value(0) != int64(attempt) {
+			t.Fatalf("wrong data for attempt %d", attempt)
+		}
+		r.Release()
+		f.Close()
+	}
+	if err := store.Drop("q"); err != nil {
+		t.Fatal(err)
+	}
+	for _, attempt := range []uint32{1, 2} {
+		id.Attempt = attempt
+		if _, err := store.Open(id, 0); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
 	}
 }

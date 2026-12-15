@@ -15,8 +15,8 @@ import (
 type Store struct{ root string }
 
 type Output struct {
-	Query            string
-	Stage, Partition uint32
+	Query                     string
+	Stage, Partition, Attempt uint32
 }
 
 var validID = regexp.MustCompile("^[a-zA-Z0-9]{1,128}$")
@@ -39,10 +39,10 @@ func (s *Store) Drop(query string) error {
 }
 
 func (s *Store) path(id Output) (string, error) {
-	if !validID.MatchString(id.Query) || id.Stage == 0 {
+	if !validID.MatchString(id.Query) || id.Stage == 0 || id.Attempt == 0 {
 		return "", errors.New("invalid shuffle output ID")
 	}
-	return filepath.Join(s.root, id.Query, fmt.Sprintf("%d-%d", id.Stage, id.Partition)), nil
+	return filepath.Join(s.root, id.Query, fmt.Sprintf("%d-%d-%d", id.Stage, id.Partition, id.Attempt)), nil
 }
 
 func bucketName(i uint32) string { return fmt.Sprintf("%d.arrow", i) }

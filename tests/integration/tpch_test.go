@@ -70,6 +70,11 @@ func TestTPCHSF1(t *testing.T) {
 			}
 			checkResults(t, op, want)
 		})
+		if worker := os.Getenv("QUERYFLEET_RECOVERY_WORKER"); worker != "" {
+			t.Run("recovery/"+name, func(t *testing.T) {
+				checkRecovery(t, worker, filepath.Join(root, "tpch-sf1"), name, want)
+			})
+		}
 		if client == nil {
 			continue
 		}
@@ -117,7 +122,7 @@ func checkDispatch(t *testing.T, name string, before, after *pb.ClusterStatus) {
 		if queryID == "" {
 			queryID = task.QueryId
 		}
-		if task.QueryId == "" || task.QueryId != queryID || task.StageId == 0 || task.State != "succeeded" || task.WorkerId == "" || task.Report == nil {
+		if task.QueryId == "" || task.QueryId != queryID || task.StageId == 0 || task.Attempt != 1 || task.State != "succeeded" || task.WorkerId == "" || task.Report == nil {
 			t.Fatalf("invalid task in isolated query: %v", task)
 		}
 		stage := partitions[task.StageId]

@@ -36,6 +36,9 @@ func (c *Coordinator) Register(ctx context.Context, req *pb.Registration) (*pb.A
 	if strings.TrimSpace(req.Id) == "" || len(req.Id) > 128 || req.Port == 0 || req.Port > 65535 {
 		return nil, status.Error(codes.InvalidArgument, "expected worker ID and TCP port")
 	}
+	if strings.TrimSpace(req.Instance) == "" || len(req.Instance) > 128 {
+		return nil, status.Error(codes.InvalidArgument, "expected worker instance ID")
+	}
 	p, ok := peer.FromContext(ctx)
 	if !ok || p.Addr == nil {
 		return nil, status.Error(codes.InvalidArgument, "missing peer address")
@@ -45,14 +48,14 @@ func (c *Coordinator) Register(ctx context.Context, req *pb.Registration) (*pb.A
 		return nil, status.Error(codes.InvalidArgument, "missing TCP peer")
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(int(req.Port)))
-	if err := c.tasks.Register(req.Id, addr); err != nil {
+	if err := c.tasks.Register(req.Id, addr, req.Instance); err != nil {
 		return nil, status.Error(codes.AlreadyExists, err.Error())
 	}
 	return &pb.Ack{}, nil
 }
 
 func (c *Coordinator) Heartbeat(_ context.Context, req *pb.WorkerID) (*pb.Ack, error) {
-	if !c.tasks.Heartbeat(req.Id) {
+	if !c.tasks.Heartbeat(req.Id, req.Instance) {
 		return nil, status.Error(codes.NotFound, "worker must register")
 	}
 	return &pb.Ack{}, nil
@@ -68,7 +71,7 @@ func (c *Coordinator) Status(context.Context, *pb.Empty) (*pb.ClusterStatus, err
 		out.Tasks = append(out.Tasks, &pb.TaskInfo{
 			Id: t.ID, Partition: t.Partition, WorkerId: t.WorkerID,
 			State: t.State, Error: t.Error,
-			QueryId: t.QueryID, StageId: t.StageID, Exchange: t.Exchange,
+			QueryId: t.QueryID, StageId: t.StageID, Exchange: t.Exchange, Attempt: t.Attempt,
 			Report: &pb.TaskReport{RemoteRows: t.RemoteRows, ShuffleBytes: t.ShuffleBytes},
 		})
 	}
@@ -89,7 +92,7 @@ func (c *Coordinator) Query(req *pb.QueryRequest, out grpc.ServerStreamingServer
 	graph := stages.Build(plan, uint32(len(workers)))
 	run := queryRun{
 		id: rand.Text(), scheduler: c.tasks, plan: wire,
-		stages: graph, tasks: make([][]scheduler.Task, len(graph)),
+		stages: graph,
 	}
 	defer run.cleanup()
 	return run.execute(ctx, out.Send)

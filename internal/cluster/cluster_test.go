@@ -148,8 +148,11 @@ func TestRemoteDispatch(t *testing.T) {
 			t.Errorf("%q: %v, want %s", sql, err, want)
 		}
 	}
-	if _, err := c.Register(ctx, &rpcpb.Registration{Id: "bad", Port: 65536}); status.Code(err) != codes.InvalidArgument {
+	if _, err := c.Register(ctx, &rpcpb.Registration{Id: "bad", Port: 65536, Instance: "start"}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("invalid registration: %v", err)
+	}
+	if _, err := c.Register(ctx, &rpcpb.Registration{Id: "missing-instance", Port: 50052}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("missing instance ID: %v", err)
 	}
 
 	// Same schema, different data. Local fallback would return 99.
@@ -164,7 +167,7 @@ func TestRemoteDispatch(t *testing.T) {
 		if _, err := stream.Recv(); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("missing plan: %v", err)
 		}
-		if _, err := c.Register(ctx, &rpcpb.Registration{Id: name, Port: uint32(port)}); err != nil {
+		if _, err := c.Register(ctx, &rpcpb.Registration{Id: name, Port: uint32(port), Instance: "start"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -220,7 +223,7 @@ func TestCancelRunningTask(t *testing.T) {
 	_, port := serve(t, s)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if _, err := c.Register(ctx, &rpcpb.Registration{Id: "blocked", Port: uint32(port)}); err != nil {
+	if _, err := c.Register(ctx, &rpcpb.Registration{Id: "blocked", Port: uint32(port), Instance: "start"}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)

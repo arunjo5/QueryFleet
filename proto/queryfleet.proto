@@ -18,12 +18,16 @@ service Worker {
 
 message Empty {}
 message Ack {}
-message WorkerID { string id = 1; }
+message WorkerID {
+  string id = 1;
+  string instance = 2;
+}
 // The coordinator takes the host from the gRPC peer. Each replica supplies
 // only the TCP port on which its Worker service is listening.
 message Registration {
   string id = 1;
   uint32 port = 2;
+  string instance = 3;
 }
 message WorkerInfo {
   string id = 1;
@@ -41,6 +45,7 @@ message TaskInfo {
   uint32 stage_id = 7;
   Exchange exchange = 8;
   TaskReport report = 9;
+  uint32 attempt = 10;
 }
 message ClusterStatus {
   repeated WorkerInfo workers = 1;
@@ -64,12 +69,14 @@ message TaskRequest {
   string query_id = 4;
   Stage stage = 5;
   repeated Location inputs = 6;
+  uint32 attempt = 7;
 }
 message Block {
   string query_id = 1;
   uint32 stage_id = 2;
   uint32 partition = 3;
   uint32 bucket = 4;
+  uint32 attempt = 5;
 }
 message Location {
   string address = 1;

@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log"
 	"time"
@@ -26,8 +27,8 @@ type Worker struct {
 }
 
 func (w *Worker) Execute(req *pb.TaskRequest, out grpc.ServerStreamingServer[pb.ResultChunk]) error {
-	if req.TaskId == "" || req.QueryId == "" || req.Stage == nil {
-		return status.Error(codes.InvalidArgument, "expected a task, query and stage")
+	if req.TaskId == "" || req.QueryId == "" || req.Attempt == 0 || req.Stage == nil {
+		return status.Error(codes.InvalidArgument, "expected a task, query, attempt and stage")
 	}
 	plan, err := planwire.Decode(req.Plan)
 	if err != nil {
@@ -48,7 +49,7 @@ func (w *Worker) Execute(req *pb.TaskRequest, out grpc.ServerStreamingServer[pb.
 	} else if w.Shuffle == nil {
 		err = status.Error(codes.FailedPrecondition, "worker has no shuffle storage")
 	} else {
-		id := shuffle.Output{Query: req.QueryId, Stage: stage.Id, Partition: req.Partition}
+		id := shuffle.Output{Query: req.QueryId, Stage: stage.Id, Partition: req.Partition, Attempt: req.Attempt}
 		report.ShuffleBytes, err = w.Shuffle.Write(ctx, id, op, stage.HashKeys, stage.Buckets)
 	}
 	if err = errors.Join(err, op.Close()); err != nil {
@@ -62,14 +63,15 @@ func (w *Worker) Execute(req *pb.TaskRequest, out grpc.ServerStreamingServer[pb.
 func Maintain(ctx context.Context, c pb.CoordinatorClient, id string, port int, interval time.Duration) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
+	instance := rand.Text()
 	registered := false
 	for ctx.Err() == nil {
 		call, cancel := context.WithTimeout(ctx, interval)
 		var err error
 		if registered {
-			_, err = c.Heartbeat(call, &pb.WorkerID{Id: id})
+			_, err = c.Heartbeat(call, &pb.WorkerID{Id: id, Instance: instance})
 		} else {
-			_, err = c.Register(call, &pb.Registration{Id: id, Port: uint32(port)})
+			_, err = c.Register(call, &pb.Registration{Id: id, Port: uint32(port), Instance: instance})
 			if err == nil {
 				log.Printf("registered worker %s", id)
 			}

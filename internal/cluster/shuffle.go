@@ -22,7 +22,7 @@ func (w *Worker) Fetch(block *pb.Block, out grpc.ServerStreamingServer[pb.Result
 	if w.Shuffle == nil {
 		return status.Error(codes.FailedPrecondition, "worker has no shuffle storage")
 	}
-	id := shuffle.Output{Query: block.QueryId, Stage: block.StageId, Partition: block.Partition}
+	id := shuffle.Output{Query: block.QueryId, Stage: block.StageId, Partition: block.Partition, Attempt: block.Attempt}
 	file, err := w.Shuffle.Open(id, block.Bucket)
 	if errors.Is(err, os.ErrNotExist) {
 		return status.Error(codes.NotFound, "shuffle block not found")
@@ -64,7 +64,7 @@ func openInput(ctx context.Context, req *pb.TaskRequest, input *pb.Input, report
 		if loc.GetBlock().GetStageId() != upstream {
 			continue
 		}
-		if loc.Block.QueryId != req.QueryId || int(loc.Block.Partition) != len(s.sources) {
+		if loc.Block.Attempt == 0 || loc.Block.QueryId != req.QueryId || int(loc.Block.Partition) != len(s.sources) {
 			return nil, fmt.Errorf("invalid input for stage %d", upstream)
 		}
 		s.sources = append(s.sources, loc)
@@ -78,8 +78,31 @@ func openInput(ctx context.Context, req *pb.TaskRequest, input *pb.Input, report
 	return s, nil
 }
 
-func (s *shuffleInput) open() error {
+// Preserve the failed producer across the consumer's Execute RPC. Treating
+// a Fetch disconnect as an Execute disconnect would evict a healthy reader.
+func fetchError(ctx context.Context, block *pb.Block, err error) error {
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	code := status.Code(err)
+	switch {
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		code = codes.NotFound
+	case code == codes.Canceled:
+		code = codes.Unavailable
+	case code != codes.NotFound && code != codes.Unavailable:
+		return err
+	}
+	st, detailErr := status.New(code, err.Error()).WithDetails(block)
+	if detailErr != nil {
+		return status.Error(codes.Internal, detailErr.Error())
+	}
+	return st.Err()
+}
+
+func (s *shuffleInput) open() (err error) {
 	loc := s.sources[0]
+	defer func() { err = fetchError(s.ctx, loc.Block, err) }()
 	conn, err := Dial(loc.Address)
 	if err != nil {
 		return err
@@ -122,10 +145,13 @@ func (s *shuffleInput) Next(ctx context.Context) (arrow.RecordBatch, error) {
 			s.sources = s.sources[1:]
 			continue
 		}
-		if err == nil && s.sources[0].Remote {
+		if err != nil {
+			return nil, fetchError(s.ctx, s.sources[0].Block, err)
+		}
+		if s.sources[0].Remote {
 			s.report.RemoteRows += b.NumRows()
 		}
-		return b, err
+		return b, nil
 	}
 	return nil, io.EOF
 }

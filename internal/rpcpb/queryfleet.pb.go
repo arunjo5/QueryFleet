@@ -203,6 +203,7 @@ func (*Ack) Descriptor() ([]byte, []int) {
 type WorkerID struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Instance      string                 `protobuf:"bytes,2,opt,name=instance,proto3" json:"instance,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -244,12 +245,20 @@ func (x *WorkerID) GetId() string {
 	return ""
 }
 
+func (x *WorkerID) GetInstance() string {
+	if x != nil {
+		return x.Instance
+	}
+	return ""
+}
+
 // The coordinator takes the host from the gRPC peer. Each replica supplies
 // only the TCP port on which its Worker service is listening.
 type Registration struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Port          uint32                 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	Instance      string                 `protobuf:"bytes,3,opt,name=instance,proto3" json:"instance,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -296,6 +305,13 @@ func (x *Registration) GetPort() uint32 {
 		return x.Port
 	}
 	return 0
+}
+
+func (x *Registration) GetInstance() string {
+	if x != nil {
+		return x.Instance
+	}
+	return ""
 }
 
 type WorkerInfo struct {
@@ -377,6 +393,7 @@ type TaskInfo struct {
 	StageId       uint32                 `protobuf:"varint,7,opt,name=stage_id,json=stageId,proto3" json:"stage_id,omitempty"`
 	Exchange      Exchange               `protobuf:"varint,8,opt,name=exchange,proto3,enum=queryfleet.v1.Exchange" json:"exchange,omitempty"`
 	Report        *TaskReport            `protobuf:"bytes,9,opt,name=report,proto3" json:"report,omitempty"`
+	Attempt       uint32                 `protobuf:"varint,10,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -472,6 +489,13 @@ func (x *TaskInfo) GetReport() *TaskReport {
 		return x.Report
 	}
 	return nil
+}
+
+func (x *TaskInfo) GetAttempt() uint32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
 }
 
 type ClusterStatus struct {
@@ -727,6 +751,7 @@ type TaskRequest struct {
 	QueryId       string                 `protobuf:"bytes,4,opt,name=query_id,json=queryId,proto3" json:"query_id,omitempty"`
 	Stage         *Stage                 `protobuf:"bytes,5,opt,name=stage,proto3" json:"stage,omitempty"`
 	Inputs        []*Location            `protobuf:"bytes,6,rep,name=inputs,proto3" json:"inputs,omitempty"`
+	Attempt       uint32                 `protobuf:"varint,7,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -803,12 +828,20 @@ func (x *TaskRequest) GetInputs() []*Location {
 	return nil
 }
 
+func (x *TaskRequest) GetAttempt() uint32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
 type Block struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	QueryId       string                 `protobuf:"bytes,1,opt,name=query_id,json=queryId,proto3" json:"query_id,omitempty"`
 	StageId       uint32                 `protobuf:"varint,2,opt,name=stage_id,json=stageId,proto3" json:"stage_id,omitempty"`
 	Partition     uint32                 `protobuf:"varint,3,opt,name=partition,proto3" json:"partition,omitempty"`
 	Bucket        uint32                 `protobuf:"varint,4,opt,name=bucket,proto3" json:"bucket,omitempty"`
+	Attempt       uint32                 `protobuf:"varint,5,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -867,6 +900,13 @@ func (x *Block) GetPartition() uint32 {
 func (x *Block) GetBucket() uint32 {
 	if x != nil {
 		return x.Bucket
+	}
+	return 0
+}
+
+func (x *Block) GetAttempt() uint32 {
+	if x != nil {
+		return x.Attempt
 	}
 	return 0
 }
@@ -1706,18 +1746,20 @@ const file_proto_queryfleet_proto_rawDesc = "" +
 	"\n" +
 	"\x16proto/queryfleet.proto\x12\rqueryfleet.v1\"\a\n" +
 	"\x05Empty\"\x05\n" +
-	"\x03Ack\"\x1a\n" +
+	"\x03Ack\"6\n" +
 	"\bWorkerID\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"2\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\binstance\x18\x02 \x01(\tR\binstance\"N\n" +
 	"\fRegistration\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04port\x18\x02 \x01(\rR\x04port\"u\n" +
+	"\x04port\x18\x02 \x01(\rR\x04port\x12\x1a\n" +
+	"\binstance\x18\x03 \x01(\tR\binstance\"u\n" +
 	"\n" +
 	"WorkerInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04busy\x18\x03 \x01(\bR\x04busy\x12)\n" +
-	"\x11last_seen_unix_ms\x18\x04 \x01(\x03R\x0elastSeenUnixMs\"\x9f\x02\n" +
+	"\x11last_seen_unix_ms\x18\x04 \x01(\x03R\x0elastSeenUnixMs\"\xb9\x02\n" +
 	"\bTaskInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12\x1c\n" +
@@ -1727,7 +1769,9 @@ const file_proto_queryfleet_proto_rawDesc = "" +
 	"\bquery_id\x18\x06 \x01(\tR\aqueryId\x12\x19\n" +
 	"\bstage_id\x18\a \x01(\rR\astageId\x123\n" +
 	"\bexchange\x18\b \x01(\x0e2\x17.queryfleet.v1.ExchangeR\bexchange\x121\n" +
-	"\x06report\x18\t \x01(\v2\x19.queryfleet.v1.TaskReportR\x06report\"s\n" +
+	"\x06report\x18\t \x01(\v2\x19.queryfleet.v1.TaskReportR\x06report\x12\x18\n" +
+	"\aattempt\x18\n" +
+	" \x01(\rR\aattempt\"s\n" +
 	"\rClusterStatus\x123\n" +
 	"\aworkers\x18\x01 \x03(\v2\x19.queryfleet.v1.WorkerInfoR\aworkers\x12-\n" +
 	"\x05tasks\x18\x02 \x03(\v2\x17.queryfleet.v1.TaskInfoR\x05tasks\" \n" +
@@ -1742,19 +1786,21 @@ const file_proto_queryfleet_proto_rawDesc = "" +
 	"remoteRows\"T\n" +
 	"\vResultChunk\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x121\n" +
-	"\x06report\x18\x02 \x01(\v2\x19.queryfleet.v1.TaskReportR\x06report\"\xed\x01\n" +
+	"\x06report\x18\x02 \x01(\v2\x19.queryfleet.v1.TaskReportR\x06report\"\x87\x02\n" +
 	"\vTaskRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1c\n" +
 	"\tpartition\x18\x02 \x01(\rR\tpartition\x12/\n" +
 	"\x04plan\x18\x03 \x01(\v2\x1b.queryfleet.v1.PhysicalPlanR\x04plan\x12\x19\n" +
 	"\bquery_id\x18\x04 \x01(\tR\aqueryId\x12*\n" +
 	"\x05stage\x18\x05 \x01(\v2\x14.queryfleet.v1.StageR\x05stage\x12/\n" +
-	"\x06inputs\x18\x06 \x03(\v2\x17.queryfleet.v1.LocationR\x06inputs\"s\n" +
+	"\x06inputs\x18\x06 \x03(\v2\x17.queryfleet.v1.LocationR\x06inputs\x12\x18\n" +
+	"\aattempt\x18\a \x01(\rR\aattempt\"\x8d\x01\n" +
 	"\x05Block\x12\x19\n" +
 	"\bquery_id\x18\x01 \x01(\tR\aqueryId\x12\x19\n" +
 	"\bstage_id\x18\x02 \x01(\rR\astageId\x12\x1c\n" +
 	"\tpartition\x18\x03 \x01(\rR\tpartition\x12\x16\n" +
-	"\x06bucket\x18\x04 \x01(\rR\x06bucket\"h\n" +
+	"\x06bucket\x18\x04 \x01(\rR\x06bucket\x12\x18\n" +
+	"\aattempt\x18\x05 \x01(\rR\aattempt\"h\n" +
 	"\bLocation\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12*\n" +
 	"\x05block\x18\x02 \x01(\v2\x14.queryfleet.v1.BlockR\x05block\x12\x16\n" +

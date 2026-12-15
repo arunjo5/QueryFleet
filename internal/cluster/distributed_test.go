@@ -35,7 +35,7 @@ func fleet(t *testing.T, tables execution.Tables, options ...grpc.ServerOption) 
 		s := grpc.NewServer(options...)
 		pb.RegisterWorkerServer(s, &cluster.Worker{Tables: tables, Shuffle: store})
 		_, port := serve(t, s)
-		if _, err := c.Register(t.Context(), &pb.Registration{Id: fmt.Sprint(i), Port: uint32(port)}); err != nil {
+		if _, err := c.Register(t.Context(), &pb.Registration{Id: fmt.Sprint(i), Port: uint32(port), Instance: "start"}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -130,7 +130,7 @@ The scheduler assigns one task per worker at a time to bound concurrent in-memor
 
 A worker advertises its listening port. The coordinator gets its IP from the gRPC peer, so a task goes to the selected replica even when several replicas share a Compose service name. This requires direct connectivity between peers. Only the coordinator port is published on host loopback. Plaintext gRPC keeps local setup simple and requires a trusted network.
 
-Heartbeats run independently of query execution every two seconds. A ten-second lease tolerates missed heartbeats and expires without a clean shutdown. Workers register again after losing membership. Lease expiry stops new assignments. An active RPC can still finish or fail, and the coordinator reports its outcome without replaying rows that may have already reached the client.
+Heartbeats run independently of query execution every two seconds. A ten-second lease tolerates missed heartbeats and expires without a clean shutdown. Workers register again after losing membership. Stage 6 extends lease expiry to interrupt active tasks and recover their output.
 
 ### Relay Arrow IPC with backpressure
 
@@ -175,4 +175,30 @@ One task gathers the reduced rows, sorts on the original keys, evaluates project
 
 A random query ID separates concurrent tasks and coordinator restarts. Workers derive filenames from that ID and numeric stage, partition and bucket IDs. Each worker owns a private scratch directory. A shared filesystem for shuffle would hide network transfers and allow consumers to bypass the producing worker.
 
-The coordinator sends Drop to producers after success, failure or cancellation with a separate cleanup deadline. A missing block or failed fetch aborts the query. A hard process crash may leave temporary files behind. Status records the number of bytes written and rows received from distinct workers so tests can distinguish actual exchange traffic from empty files and local reads.
+The coordinator sends Drop to producers after success, failure or cancellation with a separate cleanup deadline. A hard process crash may leave temporary files behind. Status records the number of bytes written and rows received from distinct workers so tests can distinguish actual exchange traffic from empty files and local reads.
+
+## Stage 6 — Worker failure recovery
+
+### Detect a dead worker even when an RPC stalls
+
+Each worker process generates a random instance ID and includes it in registration and heartbeats. A [lease](internal/scheduler/lease.go) belongs to one registration. An old heartbeat or a late RPC error cannot renew or evict a replacement at the same address. Tracking the worker name alone would treat the replacement as the owner of files left on a different disk.
+
+The coordinator watches the leases of the assigned worker and each direct input producer. A disconnect can invalidate a lease immediately. An expiry timer also cancels affected RPCs when a worker goes silent. Waiting for the next scheduling decision would leave a stalled query blocked if every slot were busy.
+
+### Rebuild just the missing partitions
+
+The [coordinator](internal/cluster/recovery.go) keeps the original plan and partition count for the life of the query. Shrinking the plan after a failure would change row group ranges and hash buckets. Each partition records its last successful owner and attempt. A retry has a fresh task ID and writes into a separate attempt directory. Consumers request the exact successful attempt, so a late write cannot replace their input.
+
+Recovery starts from the requested output and follows dependencies only when a partition needs work. An intact intermediate file remains valid even if its inputs have disappeared. A failed Fetch carries the [block identity](proto/queryfleet.proto) in its gRPC status. A missing file invalidates that producer partition. A disconnected producer loses its lease. Blindly retrying the reader would keep requesting the same unavailable file.
+
+All attempts in the current group release their slots before repairs begin. Otherwise readers could occupy every worker while waiting for a producer. This also lets multiple readers report one lost broadcast and share one rebuild. The coordinator asks every contacted producer to clean up all attempts when the query ends.
+
+Each partition gets four attempts including the first. This bounds work on persistent failures while allowing a retry to discover another missing input. SQL errors, client cancellation and an empty cluster end the query. Recovery state lives in the coordinator's memory, so a coordinator crash ends its queries.
+
+### Resume a partially delivered result
+
+Restarting the last task can repeat rows that have reached the client. Buffering the entire result would make coordinator memory grow with the query output. Instead, the [result stream](internal/cluster/result.go) records the byte count and SHA-256 digest of the Arrow IPC prefix sent so far. A retry reproduces and verifies that prefix before forwarding new bytes. The check works across different RPC chunk boundaries. A changed or shortened prefix fails the query.
+
+### Verify recovery with one client request
+
+The [SF1 test](tests/integration/recovery_test.go) kills an actual worker process during a running partition. For join queries it picks a worker that already produced a shuffle file. The test checks attempt history against the lost partitions and compares the original request's result with DuckDB. A client-side retry could hide a failed query. Separate tests interrupt a fetch, remove nested inputs, expire a lease and disconnect the result worker after the first batch reaches the client.
