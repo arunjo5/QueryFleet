@@ -27,13 +27,12 @@ type queryRun struct {
 	plan      *pb.PhysicalPlan
 	stages    []*pb.Stage
 	outputs   [][]partitionState
-	contacted map[string]string
+	peers     peers
 	result    resultStream
 }
 
 func (q *queryRun) execute(ctx context.Context, send func(*pb.ResultChunk) error) error {
 	q.result = resultStream{send: send, digest: sha256.New()}
-	q.contacted = make(map[string]string)
 	q.outputs = make([][]partitionState, len(q.stages))
 	for i, stage := range q.stages {
 		q.outputs[i] = make([]partitionState, stage.Partitions)
@@ -126,9 +125,6 @@ func (q *queryRun) runPartitions(ctx context.Context, stage *pb.Stage, pending [
 	for i, r := range results {
 		if r.task.ID == "" {
 			continue
-		}
-		if stage.Exchange != pb.Exchange_RETURN {
-			q.contacted[r.task.Address] = r.task.WorkerID
 		}
 		if r.err == nil {
 			parts[pending[i]].owner = r.task

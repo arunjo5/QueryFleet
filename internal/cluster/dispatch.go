@@ -30,11 +30,10 @@ func (q *queryRun) inputs(producers []scheduler.Task, task *scheduler.Task) []*p
 }
 
 func (q *queryRun) dispatch(ctx context.Context, stage *pb.Stage, task *scheduler.Task, producers []scheduler.Task) error {
-	conn, err := Dial(task.Address)
+	conn, err := q.peers.connect(task.Address)
 	if err != nil {
 		return rpcError(ctx, codes.Unavailable, err)
 	}
-	defer conn.Close()
 	in, err := pb.NewWorkerClient(conn).Execute(ctx, &pb.TaskRequest{
 		TaskId: task.ID, Partition: task.Partition, Attempt: task.Attempt, Plan: q.plan,
 		QueryId: q.id, Stage: stage, Inputs: q.inputs(producers, task),
@@ -83,15 +82,15 @@ func (q *queryRun) cleanup() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
-	for address, worker := range q.contacted {
+	for address, conn := range q.peers.drain() {
 		wg.Go(func() {
-			conn, err := Dial(address)
-			if err == nil {
-				defer conn.Close()
-				_, err = pb.NewWorkerClient(conn).Drop(ctx, &pb.QueryID{Id: q.id})
+			defer conn.Close()
+			if len(q.stages) == 1 {
+				return
 			}
+			_, err := pb.NewWorkerClient(conn).Drop(ctx, &pb.QueryID{Id: q.id})
 			if err != nil {
-				log.Printf("cleanup query %s on %s: %v", q.id, worker, err)
+				log.Printf("cleanup query %s on %s: %v", q.id, address, err)
 			}
 		})
 	}

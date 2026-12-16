@@ -2,10 +2,10 @@
 # Keep generation and the oracle outside the engine process.
 set -eu
 cd "$(dirname "$0")/.."
-if [ "$#" -gt 0 ] && [ "$*" != "--cluster" ] && [ "$*" != "--recovery" ]; then
-    echo "usage: $0 [--cluster|--recovery]" >&2
-    exit 2
-fi
+case "$#:${1:-}" in
+    0:|1:--cluster|1:--recovery|1:--chaos) mode=${1:-} ;;
+    *) echo "usage: $0 [--cluster|--recovery|--chaos]" >&2; exit 2 ;;
+esac
 
 venv=data/duckdb-env
 if [ ! -x "$venv/bin/python" ]; then
@@ -17,12 +17,30 @@ if ! "$python" -c 'import duckdb; assert duckdb.__version__ == "1.4.4"' 2>/dev/n
 fi
 "$python" scripts/tpch.py
 
-if [ "${1:-}" = --recovery ]; then
-    worker_dir=$(mktemp -d)
+export QUERYFLEET_SF1="$PWD/data"
+if [ "$mode" = --recovery ] || [ "$mode" = --chaos ]; then
+    worker_dir=$(mktemp -d "${TMPDIR:-/tmp}/queryfleet-test.XXXXXXXX")
     trap 'rm -rf "$worker_dir"' EXIT
+    go build -o "$worker_dir/worker" ./cmd/worker
+    if [ "$mode" = --chaos ]; then
+        export QUERYFLEET_CHAOS_WORKER="$worker_dir/worker"
+        export QUERYFLEET_CHAOS_SEED="${QUERYFLEET_CHAOS_SEED:-42}"
+        export QUERYFLEET_CHAOS_RUNS="${QUERYFLEET_CHAOS_RUNS:-100}"
+        log=$(mktemp "$QUERYFLEET_SF1/chaos-log.XXXXXXXX")
+        echo "Full test log in $log"
+        # POSIX sh only reports the last pipeline command's exit status.
+        (
+            go test -count=1 -timeout=2h -v -run '^TestTPCHChaos$' ./tests/integration &&
+                touch "$worker_dir/passed"
+        ) 2>&1 | tee "$log" | awk '/seed=|worker kills recovered|^ok[[:space:]]/ { print; fflush() }'
+        if [ ! -f "$worker_dir/passed" ]; then
+            sed '/^--- FAIL/,$d' "$log" | tail -n 25 >&2
+            exit 1
+        fi
+        exit 0
+    fi
     export QUERYFLEET_RECOVERY_WORKER="$worker_dir/worker"
-    go build -o "$QUERYFLEET_RECOVERY_WORKER" ./cmd/worker
-elif [ "${1:-}" = --cluster ]; then
+elif [ "$mode" = --cluster ]; then
     export QUERYFLEET_DATA="$PWD/data/tpch-sf1" QUERYFLEET_PORT=0
     project="queryfleet-test-$$"
     compose() { docker compose -p "$project" "$@"; }
@@ -39,4 +57,4 @@ elif [ "${1:-}" = --cluster ]; then
     : "${QUERYFLEET_ADDR:?missing coordinator port}"
     export QUERYFLEET_ADDR
 fi
-QUERYFLEET_SF1="$PWD/data" go test -count=1 -timeout=20m -v -run '^TestTPCHSF1$' ./tests/integration
+go test -count=1 -timeout=20m -v -run '^TestTPCHSF1$' ./tests/integration

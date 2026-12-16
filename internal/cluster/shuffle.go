@@ -39,6 +39,11 @@ func (w *Worker) Fetch(block *pb.Block, out grpc.ServerStreamingServer[pb.Result
 }
 
 func (w *Worker) Drop(ctx context.Context, query *pb.QueryID) (*pb.Ack, error) {
+	if set, ok := w.readers.LoadAndDelete(query.Id); ok {
+		for _, conn := range set.(*peers).drain() {
+			conn.Close()
+		}
+	}
 	if w.Shuffle != nil {
 		if err := w.Shuffle.Drop(query.Id); err != nil {
 			return nil, rpcError(ctx, codes.Internal, err)
@@ -55,11 +60,12 @@ type shuffleInput struct {
 	sources []*pb.Location
 	current operator.Operator
 	report  *pb.TaskReport
+	peers   *peers
 }
 
-func openInput(ctx context.Context, req *pb.TaskRequest, input *pb.Input, report *pb.TaskReport) (operator.Operator, error) {
+func openInput(ctx context.Context, req *pb.TaskRequest, input *pb.Input, report *pb.TaskReport, peers *peers) (operator.Operator, error) {
 	upstream := input.Upstream
-	s := &shuffleInput{ctx: ctx, report: report}
+	s := &shuffleInput{ctx: ctx, report: report, peers: peers}
 	for _, loc := range req.Inputs {
 		if loc.GetBlock().GetStageId() != upstream {
 			continue
@@ -103,18 +109,17 @@ func fetchError(ctx context.Context, block *pb.Block, err error) error {
 func (s *shuffleInput) open() (err error) {
 	loc := s.sources[0]
 	defer func() { err = fetchError(s.ctx, loc.Block, err) }()
-	conn, err := Dial(loc.Address)
+	conn, err := s.peers.connect(loc.Address)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	closeRPC := func() { cancel(); conn.Close() }
 	in, err := pb.NewWorkerClient(conn).Fetch(ctx, loc.Block)
 	if err != nil {
-		closeRPC()
+		cancel()
 		return err
 	}
-	op, err := readIPC(ctx, in, closeRPC)
+	op, err := readIPC(ctx, in, cancel)
 	if err != nil {
 		return err
 	}

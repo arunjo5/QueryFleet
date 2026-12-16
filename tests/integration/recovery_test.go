@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 
@@ -16,7 +17,12 @@ import (
 	pb "queryfleet/internal/rpcpb"
 )
 
-func recoveryFleet(t *testing.T, ctx context.Context, binary, root string) (pb.CoordinatorClient, map[string]*os.Process) {
+type fleet struct {
+	client  pb.CoordinatorClient
+	workers map[string]*exec.Cmd
+}
+
+func recoveryFleet(t *testing.T, ctx context.Context, binary, root string, size int) fleet {
 	t.Helper()
 	tables, err := cluster.Tables(root)
 	if err != nil {
@@ -37,8 +43,8 @@ func recoveryFleet(t *testing.T, ctx context.Context, binary, root string) (pb.C
 	}
 	t.Cleanup(func() { conn.Close() })
 	c := pb.NewCoordinatorClient(conn)
-	workers := make(map[string]*os.Process)
-	for i := range 4 {
+	workers := make(map[string]*exec.Cmd, size)
+	for i := range size {
 		id := fmt.Sprintf("worker-%d", i)
 		cmd := exec.CommandContext(t.Context(), binary, "-listen", "127.0.0.1:0",
 			"-coordinator", addr, "-id", id, "-data", root, "-shuffle-dir", t.TempDir())
@@ -48,8 +54,12 @@ func recoveryFleet(t *testing.T, ctx context.Context, binary, root string) (pb.C
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		workers[id] = cmd.Process
-		t.Cleanup(func() { cmd.Wait() })
+		workers[id] = cmd
+		t.Cleanup(func() {
+			if cmd.ProcessState == nil {
+				cmd.Wait()
+			}
+		})
 	}
 	for {
 		snapshot, err := c.Status(ctx, &pb.Empty{})
@@ -57,7 +67,7 @@ func recoveryFleet(t *testing.T, ctx context.Context, binary, root string) (pb.C
 			t.Fatal(err)
 		}
 		if len(snapshot.Workers) == len(workers) {
-			return c, workers
+			return fleet{c, workers}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -79,23 +89,16 @@ func recoveryTarget(tasks []*pb.TaskInfo, stage uint32) (victim, output *pb.Task
 	return nil, nil
 }
 
-func checkRecovery(t *testing.T, binary, root, name string, want answer) {
+func (f fleet) interrupt(t *testing.T, ctx context.Context, want answer, delay time.Duration, choose func([]*pb.TaskInfo) *pb.TaskInfo) *pb.ClusterStatus {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
-	c, workers := recoveryFleet(t, ctx, binary, root)
 	type result struct {
 		op  operator.Operator
 		err error
 	}
 	done := make(chan result, 1)
-	go func() { op, err := cluster.Query(ctx, c, want.SQL); done <- result{op, err} }()
-	target := uint32(2)
-	if name == "q1" || name == "q6" {
-		target = 1
-	}
-	var victim, lostOutput *pb.TaskInfo
-	poll := time.NewTicker(2 * time.Millisecond)
+	go func() { op, err := cluster.Query(ctx, f.client, want.SQL); done <- result{op, err} }()
+	var victim *pb.TaskInfo
+	poll := time.NewTimer(delay)
 	defer poll.Stop()
 	for victim == nil {
 		select {
@@ -108,14 +111,21 @@ func checkRecovery(t *testing.T, binary, root, name string, want answer) {
 			t.Fatal(ctx.Err())
 		case <-poll.C:
 		}
-		snapshot, err := c.Status(ctx, &pb.Empty{})
+		snapshot, err := f.client.Status(ctx, &pb.Empty{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		victim, lostOutput = recoveryTarget(snapshot.Tasks, target)
+		victim = choose(snapshot.Tasks)
+		if victim == nil {
+			poll.Reset(time.Millisecond)
+		}
 	}
-	if err := workers[victim.WorkerId].Kill(); err != nil {
+	cmd := f.workers[victim.WorkerId]
+	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+		t.Fatalf("expected SIGKILL for %s, got %v", victim.WorkerId, err)
 	}
 	t.Logf("killed %s during stage %d partition %d", victim.WorkerId, victim.StageId, victim.Partition)
 	r := <-done
@@ -123,7 +133,27 @@ func checkRecovery(t *testing.T, binary, root, name string, want answer) {
 		t.Fatal(r.err)
 	}
 	checkResults(t, r.op, want)
-	snapshot := status(t, c)
+	snapshot, err := f.client.Status(ctx, &pb.Empty{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
+}
+
+func checkRecovery(t *testing.T, binary, root, name string, want answer) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	f := recoveryFleet(t, ctx, binary, root, 4)
+	target := uint32(2)
+	if name == "q1" || name == "q6" {
+		target = 1
+	}
+	var victim, lostOutput *pb.TaskInfo
+	snapshot := f.interrupt(t, ctx, want, 0, func(tasks []*pb.TaskInfo) *pb.TaskInfo {
+		victim, lostOutput = recoveryTarget(tasks, target)
+		return victim
+	})
 	var failed, retried, rebuilt bool
 	for _, task := range snapshot.Tasks {
 		if task.QueryId != victim.QueryId {

@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
 	"queryfleet/internal/cluster"
@@ -111,7 +112,19 @@ func TestDistributedHashJoin(t *testing.T) {
 	tables := groupedTable(t, groups...)
 	// Keys are on different scan partitions on the two sides.
 	tables["other"] = groupedTable(t, groups[1], groups[2], groups[3], groups[0])["items"]
-	c, parent := fleet(t, tables)
+	var mu sync.Mutex
+	connections := map[string]map[string]bool{
+		pb.Worker_Execute_FullMethodName: {},
+		pb.Worker_Fetch_FullMethodName:   {},
+	}
+	count := grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		p, _ := peer.FromContext(stream.Context())
+		mu.Lock()
+		connections[info.FullMethod][p.Addr.String()+"->"+p.LocalAddr.String()] = true
+		mu.Unlock()
+		return handler(srv, stream)
+	})
+	c, parent := fleet(t, tables, count)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	got, err := query(ctx, c, "SELECT count(*) FROM items a JOIN other b ON a.id=b.id")
@@ -134,6 +147,15 @@ func TestDistributedHashJoin(t *testing.T) {
 	}
 	if shuffled != 8 || remote == 0 {
 		t.Fatalf("hash producers %d, cross-worker join rows %d", shuffled, remote)
+	}
+	// Both join sides and the gather use the same four-by-four peer mesh.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := len(connections[pb.Worker_Execute_FullMethodName]); n != 4 {
+		t.Fatalf("expected one coordinator connection per worker, got %d", n)
+	}
+	if n := len(connections[pb.Worker_Fetch_FullMethodName]); n != 16 {
+		t.Fatalf("expected one connection per worker pair, got %d", n)
 	}
 	assertClean(t, parent)
 }

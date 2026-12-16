@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -24,6 +25,7 @@ type Worker struct {
 	pb.UnimplementedWorkerServer
 	Tables  execution.Tables
 	Shuffle *shuffle.Store
+	readers sync.Map // query ID to *peers, released by Drop
 }
 
 func (w *Worker) Execute(req *pb.TaskRequest, out grpc.ServerStreamingServer[pb.ResultChunk]) error {
@@ -36,8 +38,13 @@ func (w *Worker) Execute(req *pb.TaskRequest, out grpc.ServerStreamingServer[pb.
 	}
 	ctx := out.Context()
 	report := &pb.TaskReport{}
+	var readers *peers
+	if len(req.Inputs) > 0 {
+		set, _ := w.readers.LoadOrStore(req.QueryId, &peers{})
+		readers = set.(*peers)
+	}
 	fetch := func(upstream *pb.Input) (operator.Operator, error) {
-		return openInput(ctx, req, upstream, report)
+		return openInput(ctx, req, upstream, report, readers)
 	}
 	stage := req.Stage
 	op, err := stages.Open(ctx, w.Tables, plan, stage, req.Partition, fetch)

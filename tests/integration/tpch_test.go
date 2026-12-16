@@ -28,11 +28,10 @@ type answer struct {
 	Rows    [][]*string
 }
 
-func TestTPCHSF1(t *testing.T) {
-	root := os.Getenv("QUERYFLEET_SF1")
-	if root == "" {
-		t.Skip("run ./scripts/test-tpch.sh to generate and verify SF1")
-	}
+var tpchQueries = []string{"q1", "q3", "q5", "q6", "q10", "q12", "q14"}
+
+func sf1Answers(t *testing.T, root string) map[string]answer {
+	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, "tpch-answers.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +40,24 @@ func TestTPCHSF1(t *testing.T) {
 	if err := json.Unmarshal(data, &answers); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range tpchQueries {
+		sql, err := os.ReadFile(filepath.Join("..", "..", "queries", "tpch", name+".sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want, ok := answers[name]; !ok || want.SQL != string(sql) || len(want.Rows) == 0 {
+			t.Fatalf("%s: missing or stale oracle output; rerun scripts/test-tpch.sh", name)
+		}
+	}
+	return answers
+}
+
+func TestTPCHSF1(t *testing.T) {
+	root := os.Getenv("QUERYFLEET_SF1")
+	if root == "" {
+		t.Skip("run ./scripts/test-tpch.sh to generate and verify SF1")
+	}
+	answers := sf1Answers(t, root)
 	tables := execution.Tables{}
 	for _, name := range []string{"region", "nation", "supplier", "customer", "orders", "lineitem", "part", "partsupp"} {
 		tables[name] = filepath.Join(root, "tpch-sf1", name)
@@ -54,17 +71,10 @@ func TestTPCHSF1(t *testing.T) {
 		defer conn.Close()
 		client = pb.NewCoordinatorClient(conn)
 	}
-	for _, name := range []string{"q1", "q3", "q5", "q6", "q10", "q12", "q14"} {
-		sql, err := os.ReadFile(filepath.Join("..", "..", "queries", "tpch", name+".sql"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, ok := answers[name]
-		if !ok || want.SQL != string(sql) || len(want.Rows) == 0 {
-			t.Fatalf("%s: missing or stale oracle output; rerun scripts/test-tpch.sh", name)
-		}
+	for _, name := range tpchQueries {
+		want := answers[name]
 		t.Run("local/"+name, func(t *testing.T) {
-			op, err := tables.Query(t.Context(), string(sql))
+			op, err := tables.Query(t.Context(), want.SQL)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +90,7 @@ func TestTPCHSF1(t *testing.T) {
 		}
 		t.Run("remote/"+name, func(t *testing.T) {
 			before := status(t, client)
-			op, err := cluster.Query(t.Context(), client, string(sql))
+			op, err := cluster.Query(t.Context(), client, want.SQL)
 			if err != nil {
 				t.Fatal(err)
 			}

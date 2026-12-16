@@ -2,7 +2,7 @@
 
 QueryFleet is a distributed SQL engine written in Go for analytical queries over Parquet. A coordinator splits each query into tasks. Workers scan different row groups, exchange intermediate results over gRPC and run joins and aggregations on Apache Arrow record batches.
 
-Both the local engine and a four-worker cluster match DuckDB on TPC-H Q1, Q3, Q5, Q6, Q10, Q12 and Q14 at scale factor 1. The [recovery test](tests/integration/recovery_test.go) checks the same results after killing one worker during each query.
+QueryFleet matches DuckDB on TPC-H Q1, Q3, Q5, Q6, Q10, Q12 and Q14 at scale factor 1, both locally and on clusters of four or eight workers. It also returned the correct rows in [700 trials with a worker killed mid-query](#randomized-worker-failures).
 
 ## Run a cluster
 
@@ -58,6 +58,24 @@ To exercise worker recovery without Docker, run the following command.
 
 For each query, the test starts a gRPC coordinator and four local worker processes, submits the SQL once and kills a worker with a running task. It checks that a survivor retries the interrupted partition and the result matches DuckDB. For the five join queries, the victim also owns a completed shuffle partition. The test checks that a survivor rebuilds that partition and that unrelated partitions run only once.
 
+### Randomized worker failures
+
+In the [recorded SF1 run](results/chaos-sf1.csv), all seven queries passed 100 trials each. Of the 700 kills, 688 interrupted a running task and 12 removed a shuffle output that had just finished. In every trial, another worker completed the affected partition and the original query returned the correct rows.
+
+The [chaos test](tests/integration/chaos_test.go) uses eight local worker processes on one machine and needs no Docker setup.
+
+```sh
+./scripts/test-tpch.sh --chaos
+```
+
+For each query, three successful runs without failures establish a timing window. Each trial starts a fresh cluster and submits the SQL once. The test waits for a random delay up to 80% of the shortest time to the first result, then sends SIGKILL to a randomly selected busy worker. It checks the process exit signal, the successful retry of the same partition on a survivor and the complete result against DuckDB. A missed kill or failed check stops the run.
+
+The script prints the paths to the full log and a CSV under `data/`. Each CSV row identifies the query, trial, requested delay, observed kill time, victim and retry. Both times are in microseconds from query submission. If a task finished just before the kill, its `original_state` is `succeeded` and a survivor must still have rebuilt its output.
+
+The default seed is 42. It controls the random draws, while execution time and worker assignments can vary. For a shorter check with a different seed, run `QUERYFLEET_CHAOS_RUNS=2 QUERYFLEET_CHAOS_SEED=17 ./scripts/test-tpch.sh --chaos`.
+
+### Data and comparison rules
+
 The first run downloads DuckDB 1.4.4 and its TPC-H extension into an isolated test environment under `data/`. The [generator](scripts/tpch.py) writes four Parquet files per table to `data/tpch-sf1/`. Later runs reuse those files, check all eight table counts and recompute the reference results from the same Parquet files. The local dataset, Python environment and `data/tpch-answers.json` are ignored by Git.
 
 The [integration test](tests/integration/tpch_test.go) runs the [seven SQL files](queries/tpch) through QueryFleet and checks column names, row counts, row order, nulls and each value. Decimals compare exactly at any equivalent scale. Floating-point results must match bit for bit. DuckDB runs in a separate test process and has no role in QueryFleet execution.
@@ -109,7 +127,7 @@ Client ── SQL ──────► Coordinator ── partition tasks ─�
 4. Workers [aggregate locally](internal/operator/partial.go) before shuffling partial results by group key. The next tasks merge matching groups. A global aggregate such as Q6 sends its partial sums straight to one worker.
 5. One worker gathers the output, applies any global sort and limit, and streams [Arrow IPC](internal/stream) through the coordinator. The command-line client converts the batches to CSV.
 
-Each [shuffle](internal/shuffle) producer writes local files. Consumers fetch them directly over gRPC after every producer in the upstream stage succeeds. The coordinator requests cleanup when the query ends. A hard kill can leave files in the dead worker's private scratch directory.
+Each [shuffle](internal/shuffle) producer writes local files. Consumers fetch them directly over gRPC after every producer in the upstream stage succeeds. Within a query, each pair of workers reuses a connection across shuffle fetches. The coordinator requests cleanup when the query ends. A hard kill can leave files in the dead worker's private scratch directory.
 
 ### Worker recovery
 
@@ -161,5 +179,4 @@ Start with [the operator contract](internal/operator/operator.go) and [storage.O
 
 ## Roadmap
 
-- Run 100 trials per query with a randomly chosen worker and kill time.
 - Benchmark at scale factor 10 on 1, 2, 4 and 8 workers and compare with Spark on the same hardware and files. Publish the raw measurements and reproduction script alongside the results.

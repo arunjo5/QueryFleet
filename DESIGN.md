@@ -202,3 +202,23 @@ Restarting the last task can repeat rows that have reached the client. Buffering
 ### Verify recovery with one client request
 
 The [SF1 test](tests/integration/recovery_test.go) kills an actual worker process during a running partition. For join queries it picks a worker that already produced a shuffle file. The test checks attempt history against the lost partitions and compares the original request's result with DuckDB. A client-side retry could hide a failed query. Separate tests interrupt a fetch, remove nested inputs, expire a lease and disconnect the result worker after the first batch reaches the client.
+
+## Stage 7 — Randomized worker failures
+
+### Choose a live task at a random time
+
+The [chaos test](tests/integration/chaos_test.go) starts a fresh coordinator and eight local worker processes per trial. Reusing a cluster would carry old task history, membership and shuffle files into the next trial. Running real worker binaries lets the OS terminate the process and its open streams. Injecting an RPC error alone would leave the worker able to serve other requests.
+
+For each query, three runs without failures establish the time to the first result. All three must match DuckDB. The test draws a delay uniformly from zero to 80% of the shortest observed time. A fixed delay could miss a fast query or always hit the first scan of a slower one. The margin reduces missed kills when execution time varies.
+
+After the delay, the test polls status until at least one task is running. Each worker has one execution slot, so sampling uniformly from running tasks gives each busy worker an equal chance. Sorting by worker ID removes status ordering from the draw. A seed controls the random sequence for each query. Scheduling and elapsed time still vary between runs.
+
+### Require evidence of recovery
+
+Each trial issues one SQL request. The test verifies SIGKILL through the child's exit status, checks the full result against DuckDB and requires seven surviving workers. A survivor must have finished a later attempt of the same query, stage and partition. If the task finished between the status response and the kill, the test still requires its output to have been recomputed. A missed kill, wrong answer or missing retry stops the run. The CSV retains the failed trial.
+
+### Reuse gRPC connections within each query
+
+The first sustained run stopped during Q3. Opening a TCP connection for every block left enough sockets in TIME_WAIT to exhaust the local port range. Even calls to healthy workers failed. Raising the OS limit or pausing between trials would leave the same problem in the engine.
+
+The coordinator now shares one [gRPC connection](internal/cluster/peers.go) per worker for task dispatch and cleanup. Each worker shares one connection per producer for that query. Closing a fetch cancels only its stream. Drop releases the query's connections and files, including on workers that only read shuffle data. Per-query ownership keeps cancellation and cleanup independent across concurrent queries. If the coordinator dies before cleanup, a worker can retain query resources until it exits.
