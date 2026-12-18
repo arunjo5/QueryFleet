@@ -32,7 +32,12 @@ var tpchQueries = []string{"q1", "q3", "q5", "q6", "q10", "q12", "q14"}
 
 func sf1Answers(t *testing.T, root string) map[string]answer {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, "tpch-answers.json"))
+	return readAnswers(t, filepath.Join(root, "tpch-answers.json"))
+}
+
+func readAnswers(t *testing.T, path string) map[string]answer {
+	t.Helper()
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +51,7 @@ func sf1Answers(t *testing.T, root string) map[string]answer {
 			t.Fatal(err)
 		}
 		if want, ok := answers[name]; !ok || want.SQL != string(sql) || len(want.Rows) == 0 {
-			t.Fatalf("%s: missing or stale oracle output; rerun scripts/test-tpch.sh", name)
+			t.Fatalf("%s: missing or stale oracle output in %s", name, path)
 		}
 	}
 	return answers
@@ -90,6 +95,9 @@ func TestTPCHSF1(t *testing.T) {
 		}
 		t.Run("remote/"+name, func(t *testing.T) {
 			before := status(t, client)
+			if expected := os.Getenv("QUERYFLEET_WORKERS"); expected != "" && expected != strconv.Itoa(len(before.Workers)) {
+				t.Fatalf("got %d workers, expected %s", len(before.Workers), expected)
+			}
 			op, err := cluster.Query(t.Context(), client, want.SQL)
 			if err != nil {
 				t.Fatal(err)
@@ -112,12 +120,14 @@ func status(t *testing.T, c pb.CoordinatorClient) *pb.ClusterStatus {
 func checkDispatch(t *testing.T, name string, before, after *pb.ClusterStatus) {
 	t.Helper()
 	width := len(before.Workers)
-	if expected := os.Getenv("QUERYFLEET_WORKERS"); expected != "" && expected != strconv.Itoa(width) {
-		t.Fatalf("got %d workers, expected %s", width, expected)
-	}
 	previous := map[string]bool{}
 	for _, task := range before.Tasks {
 		previous[task.Id] = true
+	}
+	// Status keeps a rolling history. Require overlap to rule out missing
+	// attempts when the same cluster runs many consecutive samples.
+	if len(previous) > 0 && (len(after.Tasks) == 0 || !previous[after.Tasks[0].Id]) {
+		t.Fatal("query exceeded the task history window")
 	}
 	workers := map[string]bool{}
 	partitions := map[uint32]map[uint32]bool{}
@@ -174,6 +184,18 @@ func checkDispatch(t *testing.T, name string, before, after *pb.ClusterStatus) {
 	t.Logf("workers=%d, stages=%d, rows from peers=%d", len(workers), len(partitions), remoteRows)
 }
 
+func checkColumns(t *testing.T, schema *arrow.Schema, want answer) {
+	t.Helper()
+	if schema.NumFields() != len(want.Columns) {
+		t.Fatalf("unexpected schema %s", schema)
+	}
+	for i, name := range want.Columns {
+		if got := schema.Field(i).Name; got != name {
+			t.Fatalf("column %d = %s, want %s", i, got, name)
+		}
+	}
+}
+
 func checkResults(t *testing.T, op operator.Operator, want answer) {
 	t.Helper()
 	defer func() {
@@ -181,14 +203,7 @@ func checkResults(t *testing.T, op operator.Operator, want answer) {
 			t.Error(err)
 		}
 	}()
-	if op.Schema().NumFields() != len(want.Columns) {
-		t.Fatalf("unexpected schema %s", op.Schema())
-	}
-	for i, name := range want.Columns {
-		if got := op.Schema().Field(i).Name; got != name {
-			t.Fatalf("column %d = %s, want %s", i, got, name)
-		}
-	}
+	checkColumns(t, op.Schema(), want)
 	// Every multirow fixture specifies ORDER BY. Compare the stream in
 	// order so a broken sort or limit cannot pass as a matching set.
 	n := 0

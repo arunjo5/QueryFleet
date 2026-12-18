@@ -1,0 +1,18 @@
+{
+  "start_utc": "2026-12-16T01:53:47+00:00",
+  "os": "macOS-26.7-arm64-arm-64bit",
+  "cpu": "Apple M5 Pro",
+  "logical_cpus": 18,
+  "ram_bytes": 51539607552,
+  "go": "go version go1.26.3 darwin/arm64",
+  "gomaxprocs_per_process": 1,
+  "python": "3.11.2",
+  "duckdb": "1.4.4",
+  "scale_factor": 10,
+  "warmups": 1,
+  "measured_runs": 3,
+  "parquet_files": 64,
+  "parquet_bytes": 3461610340,
+  "parquet_sha256": "0137681517281428b260ea1aa2823b9b3f9f210b73908ccb1a1db85034efd374",
+  "sql_sha256": "d1d605bfd1a215f344f8be22216f257099e86b86d0fc337d7edbfb3e816f2df8"
+}

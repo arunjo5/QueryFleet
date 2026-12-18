@@ -222,3 +222,25 @@ Each trial issues one SQL request. The test verifies SIGKILL through the child's
 The first sustained run stopped during Q3. Opening a TCP connection for every block left enough sockets in TIME_WAIT to exhaust the local port range. Even calls to healthy workers failed. Raising the OS limit or pausing between trials would leave the same problem in the engine.
 
 The coordinator now shares one [gRPC connection](internal/cluster/peers.go) per worker for task dispatch and cleanup. Each worker shares one connection per producer for that query. Closing a fetch cancels only its stream. Drop releases the query's connections and files, including on workers that only read shuffle data. Per-query ownership keeps cancellation and cleanup independent across concurrent queries. If the coordinator dies before cleanup, a worker can retain query resources until it exits.
+
+## Stage 8 — SF10 benchmarks
+
+### Share one input and one host
+
+The [generator](scripts/tpch.py) keeps SF1 and SF10 in separate directories. At SF10 it splits each table into eight files with disjoint row ID ranges. Both engines read the same files in place. Independent exports could change compression, row group boundaries and scan cost. The [runner](scripts/benchmark.py) records the SQL and Parquet checksums and the host and runtime versions. DuckDB reads the exported files to compute the expected rows before either timer starts.
+
+Spark and QueryFleet run sequentially on the same host. Running the native processes avoids comparing Docker bind mounts with direct host reads. QueryFleet uses one Go execution slot per process so increasing the worker count also increases available Go parallelism. Leaving every process at its default could let even one worker use every logical CPU. Spark uses eight local task slots, eight shuffle partitions and adaptive execution. These settings leave both engines free to use additional threads for I/O and runtime services. No CPU affinity or equal memory limit is imposed.
+
+### Time the complete client request
+
+The [Go harness](tests/integration/benchmark_test.go) runs a real gRPC coordinator in the test process and starts worker binaries. It reuses one cluster per worker count. The [Spark runner](scripts/bench_spark.py) uses a single session with Parquet views registered before timing. Starting a JVM or cluster per sample would mix startup cost into every query.
+
+Each timer starts before SQL submission and stops after the last row and successful completion. Spark collects the rows into Python. QueryFleet retains the small result batches until after the stream closes. Timing just the first batch could miss later work or a failed stream. QueryFleet reads Parquet footers during planning. Spark can reuse metadata from view registration. Neither harness caches query results or clears the OS file cache.
+
+The runners verify column names, row order, row count, nulls and values outside the timer. QueryFleet reuses the SF1 comparison, including exact floating-point bits. For Q1 averages and the Q14 ratio, Spark returns a decimal with six fractional digits. Only those fields compare against DuckDB's double rounded to that scale. A general tolerance would also hide errors in exact monetary totals. QueryFleet status must show every worker, successful first attempts and peer traffic for distributed runs.
+
+### Keep the samples behind the summary
+
+Each configuration runs the fixtures in the same order. Each query gets one warmup and three measured executions. Both CSV files keep the warmup as sample zero so the [report](scripts/bench_report.py) can exclude it explicitly. The median limits the effect of an unusually slow run. Selecting the fastest sample would systematically favor lower times. Missing or repeated samples stop report generation.
+
+Speedup is the one-worker median divided by the median at each worker count. The total uses sums of unrounded medians. Averaging per-query speedups would give short and long queries equal weight. A single worker uses the direct plan, so the first step to two workers includes the cost of introducing shuffle. The comparison covers one machine with shared memory bandwidth and storage. It cannot predict performance across multiple hosts.

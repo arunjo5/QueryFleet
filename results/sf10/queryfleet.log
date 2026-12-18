@@ -1,0 +1,296 @@
+=== RUN   TestTPCHBenchmark
+=== RUN   TestTPCHBenchmark/workers=1
+2026/12/15 20:54:52 worker worker-0 listening on 127.0.0.1:51136
+2026/12/15 20:54:52 registered worker worker-0
+    benchmark_test.go:50: workers=1 query=q1 sample=0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q1 sample=1
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q1 sample=2
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q1 sample=3
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q3 sample=0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q3 sample=1
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q3 sample=2
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q3 sample=3
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q5 sample=0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q5 sample=1
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q5 sample=2
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q5 sample=3
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q6 sample=0
+2026/12/15 20:57:18 worker worker-0 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 20:57:20 worker worker-0 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 20:57:20 registered worker worker-0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q6 sample=1
+2026/12/15 20:57:24 worker worker-0 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 20:57:25 registered worker worker-0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q6 sample=2
+2026/12/15 20:57:28 worker worker-0 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 20:57:30 registered worker worker-0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q6 sample=3
+2026/12/15 20:57:34 worker worker-0 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 20:57:36 worker worker-0 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 20:57:36 registered worker worker-0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q10 sample=0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q10 sample=1
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q10 sample=2
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q10 sample=3
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q12 sample=0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q12 sample=1
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q12 sample=2
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q12 sample=3
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q14 sample=0
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q14 sample=1
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q14 sample=2
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+    benchmark_test.go:50: workers=1 query=q14 sample=3
+    benchmark_test.go:53: workers=1, stages=1, rows from peers=0
+=== RUN   TestTPCHBenchmark/workers=2
+2026/12/15 20:59:06 worker worker-1 listening on 127.0.0.1:51212
+2026/12/15 20:59:06 worker worker-0 listening on 127.0.0.1:51211
+2026/12/15 20:59:06 registered worker worker-0
+2026/12/15 20:59:06 registered worker worker-1
+    benchmark_test.go:50: workers=2 query=q1 sample=0
+2026/12/15 20:59:16 worker worker-1 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 20:59:16 registered worker worker-1
+    benchmark_test.go:53: workers=2, stages=3, rows from peers=6
+    benchmark_test.go:50: workers=2 query=q1 sample=1
+2026/12/15 20:59:26 worker worker-0 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 20:59:26 registered worker worker-0
+    benchmark_test.go:53: workers=2, stages=3, rows from peers=6
+    benchmark_test.go:50: workers=2 query=q1 sample=2
+2026/12/15 20:59:38 worker worker-1 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 20:59:38 registered worker worker-1
+    benchmark_test.go:53: workers=2, stages=3, rows from peers=6
+    benchmark_test.go:50: workers=2 query=q1 sample=3
+    benchmark_test.go:53: workers=2, stages=3, rows from peers=6
+    benchmark_test.go:50: workers=2 query=q3 sample=0
+    benchmark_test.go:53: workers=2, stages=7, rows from peers=20803735
+    benchmark_test.go:50: workers=2 query=q3 sample=1
+    benchmark_test.go:53: workers=2, stages=7, rows from peers=20803735
+    benchmark_test.go:50: workers=2 query=q3 sample=2
+    benchmark_test.go:53: workers=2, stages=7, rows from peers=20803735
+    benchmark_test.go:50: workers=2 query=q3 sample=3
+    benchmark_test.go:53: workers=2, stages=7, rows from peers=20803735
+    benchmark_test.go:50: workers=2 query=q5 sample=0
+    benchmark_test.go:53: workers=2, stages=11, rows from peers=37617522
+    benchmark_test.go:50: workers=2 query=q5 sample=1
+    benchmark_test.go:53: workers=2, stages=11, rows from peers=37617522
+    benchmark_test.go:50: workers=2 query=q5 sample=2
+    benchmark_test.go:53: workers=2, stages=11, rows from peers=37617522
+    benchmark_test.go:50: workers=2 query=q5 sample=3
+    benchmark_test.go:53: workers=2, stages=11, rows from peers=37617522
+    benchmark_test.go:50: workers=2 query=q6 sample=0
+    benchmark_test.go:53: workers=2, stages=2, rows from peers=1
+    benchmark_test.go:50: workers=2 query=q6 sample=1
+    benchmark_test.go:53: workers=2, stages=2, rows from peers=1
+    benchmark_test.go:50: workers=2 query=q6 sample=2
+2026/12/15 21:00:58 worker worker-0 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 21:00:58 worker worker-1 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 21:00:59 registered worker worker-1
+2026/12/15 21:00:59 registered worker worker-0
+    benchmark_test.go:53: workers=2, stages=2, rows from peers=1
+    benchmark_test.go:50: workers=2 query=q6 sample=3
+    benchmark_test.go:53: workers=2, stages=2, rows from peers=1
+    benchmark_test.go:50: workers=2 query=q10 sample=0
+    benchmark_test.go:53: workers=2, stages=8, rows from peers=9134366
+    benchmark_test.go:50: workers=2 query=q10 sample=1
+    benchmark_test.go:53: workers=2, stages=8, rows from peers=9134366
+    benchmark_test.go:50: workers=2 query=q10 sample=2
+    benchmark_test.go:53: workers=2, stages=8, rows from peers=9134366
+    benchmark_test.go:50: workers=2 query=q10 sample=3
+    benchmark_test.go:53: workers=2, stages=8, rows from peers=9134366
+    benchmark_test.go:50: workers=2 query=q12 sample=0
+2026/12/15 21:01:28 worker worker-1 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 21:01:28 worker worker-0 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 21:01:28 registered worker worker-1
+2026/12/15 21:01:28 registered worker worker-0
+    benchmark_test.go:53: workers=2, stages=5, rows from peers=7655790
+    benchmark_test.go:50: workers=2 query=q12 sample=1
+2026/12/15 21:01:34 worker worker-1 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 21:01:35 registered worker worker-1
+    benchmark_test.go:53: workers=2, stages=5, rows from peers=7655790
+    benchmark_test.go:50: workers=2 query=q12 sample=2
+    benchmark_test.go:53: workers=2, stages=5, rows from peers=7655790
+    benchmark_test.go:50: workers=2 query=q12 sample=3
+    benchmark_test.go:53: workers=2, stages=5, rows from peers=7655790
+    benchmark_test.go:50: workers=2 query=q14 sample=0
+    benchmark_test.go:53: workers=2, stages=4, rows from peers=1375057
+    benchmark_test.go:50: workers=2 query=q14 sample=1
+    benchmark_test.go:53: workers=2, stages=4, rows from peers=1375057
+    benchmark_test.go:50: workers=2 query=q14 sample=2
+    benchmark_test.go:53: workers=2, stages=4, rows from peers=1375057
+    benchmark_test.go:50: workers=2 query=q14 sample=3
+    benchmark_test.go:53: workers=2, stages=4, rows from peers=1375057
+=== RUN   TestTPCHBenchmark/workers=4
+2026/12/15 21:02:03 worker worker-2 listening on 127.0.0.1:51389
+2026/12/15 21:02:03 worker worker-1 listening on 127.0.0.1:51387
+2026/12/15 21:02:03 worker worker-0 listening on 127.0.0.1:51388
+2026/12/15 21:02:03 worker worker-3 listening on 127.0.0.1:51390
+2026/12/15 21:02:03 registered worker worker-0
+2026/12/15 21:02:03 registered worker worker-3
+2026/12/15 21:02:03 registered worker worker-1
+2026/12/15 21:02:03 registered worker worker-2
+    benchmark_test.go:50: workers=4 query=q1 sample=0
+    benchmark_test.go:53: workers=4, stages=3, rows from peers=16
+    benchmark_test.go:50: workers=4 query=q1 sample=1
+    benchmark_test.go:53: workers=4, stages=3, rows from peers=16
+    benchmark_test.go:50: workers=4 query=q1 sample=2
+    benchmark_test.go:53: workers=4, stages=3, rows from peers=16
+    benchmark_test.go:50: workers=4 query=q1 sample=3
+2026/12/15 21:02:23 worker worker-3 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 21:02:23 worker worker-1 membership: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+2026/12/15 21:02:23 registered worker worker-3
+2026/12/15 21:02:24 registered worker worker-1
+    benchmark_test.go:53: workers=4, stages=3, rows from peers=16
+    benchmark_test.go:50: workers=4 query=q3 sample=0
+    benchmark_test.go:53: workers=4, stages=7, rows from peers=31218030
+    benchmark_test.go:50: workers=4 query=q3 sample=1
+    benchmark_test.go:53: workers=4, stages=7, rows from peers=31218030
+    benchmark_test.go:50: workers=4 query=q3 sample=2
+    benchmark_test.go:53: workers=4, stages=7, rows from peers=31218030
+    benchmark_test.go:50: workers=4 query=q3 sample=3
+    benchmark_test.go:53: workers=4, stages=7, rows from peers=31218030
+    benchmark_test.go:50: workers=4 query=q5 sample=0
+    benchmark_test.go:53: workers=4, stages=11, rows from peers=56427979
+    benchmark_test.go:50: workers=4 query=q5 sample=1
+    benchmark_test.go:53: workers=4, stages=11, rows from peers=56427979
+    benchmark_test.go:50: workers=4 query=q5 sample=2
+    benchmark_test.go:53: workers=4, stages=11, rows from peers=56427979
+    benchmark_test.go:50: workers=4 query=q5 sample=3
+    benchmark_test.go:53: workers=4, stages=11, rows from peers=56427979
+    benchmark_test.go:50: workers=4 query=q6 sample=0
+    benchmark_test.go:53: workers=4, stages=2, rows from peers=3
+    benchmark_test.go:50: workers=4 query=q6 sample=1
+    benchmark_test.go:53: workers=4, stages=2, rows from peers=3
+    benchmark_test.go:50: workers=4 query=q6 sample=2
+    benchmark_test.go:53: workers=4, stages=2, rows from peers=3
+    benchmark_test.go:50: workers=4 query=q6 sample=3
+    benchmark_test.go:53: workers=4, stages=2, rows from peers=3
+    benchmark_test.go:50: workers=4 query=q10 sample=0
+    benchmark_test.go:53: workers=4, stages=8, rows from peers=13725831
+    benchmark_test.go:50: workers=4 query=q10 sample=1
+    benchmark_test.go:53: workers=4, stages=8, rows from peers=13725828
+    benchmark_test.go:50: workers=4 query=q10 sample=2
+    benchmark_test.go:53: workers=4, stages=8, rows from peers=13725831
+    benchmark_test.go:50: workers=4 query=q10 sample=3
+    benchmark_test.go:53: workers=4, stages=8, rows from peers=13725831
+    benchmark_test.go:50: workers=4 query=q12 sample=0
+    benchmark_test.go:53: workers=4, stages=5, rows from peers=11482851
+    benchmark_test.go:50: workers=4 query=q12 sample=1
+    benchmark_test.go:53: workers=4, stages=5, rows from peers=11482851
+    benchmark_test.go:50: workers=4 query=q12 sample=2
+    benchmark_test.go:53: workers=4, stages=5, rows from peers=11482851
+    benchmark_test.go:50: workers=4 query=q12 sample=3
+    benchmark_test.go:53: workers=4, stages=5, rows from peers=11482851
+    benchmark_test.go:50: workers=4 query=q14 sample=0
+    benchmark_test.go:53: workers=4, stages=4, rows from peers=2062883
+    benchmark_test.go:50: workers=4 query=q14 sample=1
+    benchmark_test.go:53: workers=4, stages=4, rows from peers=2062883
+    benchmark_test.go:50: workers=4 query=q14 sample=2
+    benchmark_test.go:53: workers=4, stages=4, rows from peers=2062883
+    benchmark_test.go:50: workers=4 query=q14 sample=3
+    benchmark_test.go:53: workers=4, stages=4, rows from peers=2062883
+=== RUN   TestTPCHBenchmark/workers=8
+2026/12/15 21:03:36 worker worker-1 listening on 127.0.0.1:51915
+2026/12/15 21:03:36 worker worker-0 listening on 127.0.0.1:51914
+2026/12/15 21:03:36 registered worker worker-0
+2026/12/15 21:03:36 registered worker worker-1
+2026/12/15 21:03:36 worker worker-2 listening on 127.0.0.1:51918
+2026/12/15 21:03:36 worker worker-3 listening on 127.0.0.1:51920
+2026/12/15 21:03:36 registered worker worker-2
+2026/12/15 21:03:36 registered worker worker-3
+2026/12/15 21:03:36 worker worker-4 listening on 127.0.0.1:51923
+2026/12/15 21:03:36 registered worker worker-4
+2026/12/15 21:03:36 worker worker-5 listening on 127.0.0.1:51925
+2026/12/15 21:03:36 registered worker worker-5
+2026/12/15 21:03:36 worker worker-6 listening on 127.0.0.1:51927
+2026/12/15 21:03:36 registered worker worker-6
+2026/12/15 21:03:36 worker worker-7 listening on 127.0.0.1:51929
+2026/12/15 21:03:36 registered worker worker-7
+    benchmark_test.go:50: workers=8 query=q1 sample=0
+    benchmark_test.go:53: workers=8, stages=3, rows from peers=32
+    benchmark_test.go:50: workers=8 query=q1 sample=1
+    benchmark_test.go:53: workers=8, stages=3, rows from peers=32
+    benchmark_test.go:50: workers=8 query=q1 sample=2
+    benchmark_test.go:53: workers=8, stages=3, rows from peers=32
+    benchmark_test.go:50: workers=8 query=q1 sample=3
+    benchmark_test.go:53: workers=8, stages=3, rows from peers=32
+    benchmark_test.go:50: workers=8 query=q3 sample=0
+    benchmark_test.go:53: workers=8, stages=7, rows from peers=36410829
+    benchmark_test.go:50: workers=8 query=q3 sample=1
+    benchmark_test.go:53: workers=8, stages=7, rows from peers=36410829
+    benchmark_test.go:50: workers=8 query=q3 sample=2
+    benchmark_test.go:53: workers=8, stages=7, rows from peers=36410829
+    benchmark_test.go:50: workers=8 query=q3 sample=3
+    benchmark_test.go:53: workers=8, stages=7, rows from peers=36410829
+    benchmark_test.go:50: workers=8 query=q5 sample=0
+    benchmark_test.go:53: workers=8, stages=11, rows from peers=65836302
+    benchmark_test.go:50: workers=8 query=q5 sample=1
+    benchmark_test.go:53: workers=8, stages=11, rows from peers=65836302
+    benchmark_test.go:50: workers=8 query=q5 sample=2
+    benchmark_test.go:53: workers=8, stages=11, rows from peers=65836302
+    benchmark_test.go:50: workers=8 query=q5 sample=3
+    benchmark_test.go:53: workers=8, stages=11, rows from peers=65836302
+    benchmark_test.go:50: workers=8 query=q6 sample=0
+    benchmark_test.go:53: workers=8, stages=2, rows from peers=7
+    benchmark_test.go:50: workers=8 query=q6 sample=1
+    benchmark_test.go:53: workers=8, stages=2, rows from peers=7
+    benchmark_test.go:50: workers=8 query=q6 sample=2
+    benchmark_test.go:53: workers=8, stages=2, rows from peers=7
+    benchmark_test.go:50: workers=8 query=q6 sample=3
+    benchmark_test.go:53: workers=8, stages=2, rows from peers=7
+    benchmark_test.go:50: workers=8 query=q10 sample=0
+    benchmark_test.go:53: workers=8, stages=8, rows from peers=16020609
+    benchmark_test.go:50: workers=8 query=q10 sample=1
+    benchmark_test.go:53: workers=8, stages=8, rows from peers=16020609
+    benchmark_test.go:50: workers=8 query=q10 sample=2
+    benchmark_test.go:53: workers=8, stages=8, rows from peers=16020609
+    benchmark_test.go:50: workers=8 query=q10 sample=3
+    benchmark_test.go:53: workers=8, stages=8, rows from peers=16020609
+    benchmark_test.go:50: workers=8 query=q12 sample=0
+    benchmark_test.go:53: workers=8, stages=5, rows from peers=13397111
+    benchmark_test.go:50: workers=8 query=q12 sample=1
+    benchmark_test.go:53: workers=8, stages=5, rows from peers=13397111
+    benchmark_test.go:50: workers=8 query=q12 sample=2
+    benchmark_test.go:53: workers=8, stages=5, rows from peers=13397111
+    benchmark_test.go:50: workers=8 query=q12 sample=3
+    benchmark_test.go:53: workers=8, stages=5, rows from peers=13397111
+    benchmark_test.go:50: workers=8 query=q14 sample=0
+    benchmark_test.go:53: workers=8, stages=4, rows from peers=2405587
+    benchmark_test.go:50: workers=8 query=q14 sample=1
+    benchmark_test.go:53: workers=8, stages=4, rows from peers=2405587
+    benchmark_test.go:50: workers=8 query=q14 sample=2
+    benchmark_test.go:53: workers=8, stages=4, rows from peers=2405587
+    benchmark_test.go:50: workers=8 query=q14 sample=3
+    benchmark_test.go:53: workers=8, stages=4, rows from peers=2405587
+--- PASS: TestTPCHBenchmark (583.72s)
+    --- PASS: TestTPCHBenchmark/workers=1 (255.43s)
+    --- PASS: TestTPCHBenchmark/workers=2 (176.90s)
+    --- PASS: TestTPCHBenchmark/workers=4 (93.44s)
+    --- PASS: TestTPCHBenchmark/workers=8 (57.96s)
+PASS
+ok  	queryfleet/tests/integration	584.101s
